@@ -5,6 +5,7 @@ import { CheckCheck, FileDown, PackageCheck, Printer, Truck, Undo2, XCircle } fr
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { AddressLines } from "@/components/address-form";
+import { CreditNotes } from "@/components/credit-notes";
 import { OrderStatusBadge, OrderTimeline } from "@/components/order-status";
 import { ShipmentTracking } from "@/components/shipment-tracking";
 import { Badge } from "@/components/ui/badge";
@@ -285,6 +286,7 @@ function Payment({ order, onRefunded }: { order: AdminOrder; onRefunded: () => v
           ))}
         </ul>
       )}
+      <CreditNotes notes={order.creditNotes} orderPath={`/admin/orders/${order.number}`} />
       {canRefund && (
         <form onSubmit={refund} className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
           <TextField label="Amount (₹)" name="amount" inputMode="decimal" placeholder={`Everything left: ${formatPrice(refundable)}`} />

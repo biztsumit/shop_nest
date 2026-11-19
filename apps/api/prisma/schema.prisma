@@ -323,6 +323,7 @@ model Order {
   payment          Payment?
   refunds          Refund[]
   invoice          Invoice?
+  creditNotes      CreditNote[]
   shipments        Shipment[]
 
   @@unique([userId, idempotencyKey])
@@ -508,6 +509,8 @@ model Refund {
   createdById      String?      @map("created_by_id") @db.Uuid
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Issued once the money is on its way back, if the order has a GST invoice
+  creditNote       CreditNote?
 
   @@index([orderId])
   @@index([paymentId])
@@ -603,6 +606,36 @@ model InvoiceCounter {
   last          Int
 
   @@map("invoice_counters")
+}
+
+// A refund of an invoiced order, as a tax record: how much of the invoice is taken back, and the
+// tax in it. One per refund, issued in the same transaction that makes the refund final.
+// Append-only, like invoices (a trigger: see the *_credit_notes migration).
+model CreditNote {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  refundId      String   @unique @map("refund_id") @db.Uuid
+  refund        Refund   @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  orderId       String   @map("order_id") @db.Uuid
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  number        String   @unique @db.VarChar(16) // "CN2627-000001"
+  financialYear String   @map("financial_year") @db.Char(7)
+  serial        Int // its own series: 1, 2, 3... within the financial year, never skipped or reused
+  amount        Int // paise, GST included: the refund's amount
+  issuedAt      DateTime @map("issued_at") @db.Timestamptz(3)
+  data          Json
+
+  @@unique([financialYear, serial])
+  @@index([orderId])
+  @@map("credit_notes")
+}
+
+// The last credit note serial used in each financial year (locked while the next is taken, like
+// InvoiceCounter)
+model CreditNoteCounter {
+  financialYear String @id @map("financial_year") @db.Char(7)
+  last          Int
+
+  @@map("credit_note_counters")
 }
 
 enum ShipmentProvider {

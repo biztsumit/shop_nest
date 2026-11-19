@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AddressLines } from "@/components/address-form";
+import { CreditNotes } from "@/components/credit-notes";
 import { OrderStatusBadge, OrderTimeline } from "@/components/order-status";
 import { ShipmentTracking } from "@/components/shipment-tracking";
 import { Button, buttonStyles } from "@/components/ui/button";
@@ -178,6 +179,14 @@ export function OrderView({ number }: { number: string }) {
             <Button variant="secondary" loading={busy === "invoice"} disabled={busy !== null} onClick={invoice}>
               <FileDown className="size-4" aria-hidden /> Download invoice (PDF)
             </Button>
+          )}
+          {/* Money given back: each refund has a credit note against the invoice */}
+          {order.creditNotes.length > 0 && (
+            <Card className="flex flex-col gap-3 p-5">
+              <h2 className="font-semibold">Refunds</h2>
+              <p className="text-sm text-muted">Each refund comes with a credit note: the tax record that takes it off your invoice.</p>
+              <CreditNotes notes={order.creditNotes} orderPath={`/orders/${order.number}`} />
+            </Card>
           )}
         </div>
       </div>

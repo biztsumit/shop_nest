@@ -44,7 +44,9 @@ describe('Shipping with Shiprocket (e2e)', () => {
   };
   const webhook = (body: object, token = FAKE_SHIPROCKET_WEBHOOK_TOKEN) =>
     request(app.getHttpServer()).post('/api/webhooks/courier').set('x-api-key', token).send(body);
-  // A webhook the way Shiprocket sends it
+  // A webhook the way Shiprocket sends it. Courier scans carry fixed dates in 2036: an update
+  // only counts if it is newer than the shipment's latest status, and the booking's is "now"
+  // (a date already past would be ignored as old news)
   const scan = (awb: string, status: string, date: string, activity = status) => ({
     awb, courier_name: 'Delhivery Surface', current_status: status, shipment_status: status, current_timestamp: date.split(/[- ]/).slice(0, 3).reverse().join(' ') + ' ' + date.split(' ')[1],
     scans: [{ date, status: 'X', activity, location: 'Pune', 'sr-status-label': status }],
@@ -122,24 +124,24 @@ describe('Shipping with Shiprocket (e2e)', () => {
     const awb = shipment!.awb!;
 
     // Only Shiprocket knows the token
-    await webhook(scan(awb, 'PICKED UP', '2026-11-19 11:00:00'), 'not-the-token-at-all-000').expect(401);
-    await request(app.getHttpServer()).post('/api/webhooks/courier').send(scan(awb, 'PICKED UP', '2026-11-19 11:00:00')).expect(401);
+    await webhook(scan(awb, 'PICKED UP', '2036-11-19 11:00:00'), 'not-the-token-at-all-000').expect(401);
+    await request(app.getHttpServer()).post('/api/webhooks/courier').send(scan(awb, 'PICKED UP', '2036-11-19 11:00:00')).expect(401);
 
-    await webhook(scan(awb, 'PICKED UP', '2026-11-19 11:00:00', 'Shipment picked up')).expect(200);
-    await webhook(scan(awb, 'PICKED UP', '2026-11-19 11:00:00', 'Shipment picked up')).expect(200);   // sent again: stored once
+    await webhook(scan(awb, 'PICKED UP', '2036-11-19 11:00:00', 'Shipment picked up')).expect(200);
+    await webhook(scan(awb, 'PICKED UP', '2036-11-19 11:00:00', 'Shipment picked up')).expect(200);   // sent again: stored once
     const shipped = orderSchema.parse((await riya.as('get', `/orders/${order.number}`).expect(200)).body);
     expect(shipped.status).toBe('SHIPPED');
-    expect(shipped.shipment).toMatchObject({ status: 'PICKED UP', events: [{ status: 'PICKED UP', activity: 'Shipment picked up', location: 'Pune', at: '2026-11-19T05:30:00.000Z' }] });
+    expect(shipped.shipment).toMatchObject({ status: 'PICKED UP', events: [{ status: 'PICKED UP', activity: 'Shipment picked up', location: 'Pune', at: '2036-11-19T05:30:00.000Z' }] });
     const email = await waitForEmail(app, (m) => m.subject === `Order ${order.number} is on its way`);
     expect(email.text).toContain(`with Delhivery Surface (tracking number ${awb})`);
     expect(email.text).toContain(`https://shiprocket.co/tracking/${awb}`);
 
     // An older update arriving late doesn't replace the latest status
-    await webhook(scan(awb, 'IN TRANSIT', '2026-11-20 09:00:00')).expect(200);
-    await webhook(scan(awb, 'PICKUP SCHEDULED', '2026-11-18 18:00:00')).expect(200);
+    await webhook(scan(awb, 'IN TRANSIT', '2036-11-20 09:00:00')).expect(200);
+    await webhook(scan(awb, 'PICKUP SCHEDULED', '2036-11-18 18:00:00')).expect(200);
     expect((await prisma.shipment.findFirstOrThrow()).status).toBe('IN TRANSIT');
 
-    await webhook(scan(awb, 'DELIVERED', '2026-11-21 14:30:00')).expect(200);
+    await webhook(scan(awb, 'DELIVERED', '2036-11-21 14:30:00')).expect(200);
     const delivered = orderSchema.parse((await riya.as('get', `/orders/${order.number}`).expect(200)).body);
     expect(delivered.status).toBe('DELIVERED');
     expect(delivered.shipment!.events.map((e) => e.status)).toEqual(['DELIVERED', 'IN TRANSIT', 'PICKED UP', 'PICKUP SCHEDULED']);   // newest first
@@ -148,7 +150,7 @@ describe('Shipping with Shiprocket (e2e)', () => {
     expect(history.data[0]).toMatchObject({ action: 'order.deliver', actor: null, summary: expect.stringContaining('(Shiprocket: DELIVERED)') });
 
     // Someone else's parcel, or a test ping: acknowledged, nothing happens
-    await webhook(scan('000000000000', 'DELIVERED', '2026-11-21 14:30:00')).expect(200);
+    await webhook(scan('000000000000', 'DELIVERED', '2036-11-21 14:30:00')).expect(200);
     await webhook({}).expect(200);
   });
 
@@ -160,9 +162,9 @@ describe('Shipping with Shiprocket (e2e)', () => {
     expect((await fakeShiprocket.requests()).requests[0]!.body).toMatchObject({ payment_method: 'COD', transaction_charges: 49, shipping_charges: 49 });   // ₹998: under free delivery
     expect(await stockOf(prisma, riya.variantId)).toBe(8);
 
-    await webhook(scan(first.shipment!.awb!, 'RTO INITIATED', '2026-11-20 10:00:00')).expect(200);
+    await webhook(scan(first.shipment!.awb!, 'RTO INITIATED', '2036-11-20 10:00:00')).expect(200);
     expect((await prisma.order.findUniqueOrThrow({ where: { number: refused.number } })).status).toBe('SHIPPED');
-    await webhook(scan(first.shipment!.awb!, 'RTO DELIVERED', '2026-11-23 10:00:00')).expect(200);
+    await webhook(scan(first.shipment!.awb!, 'RTO DELIVERED', '2036-11-23 10:00:00')).expect(200);
     expect((await prisma.order.findUniqueOrThrow({ where: { number: refused.number } })).status).toBe('RETURNED');
     expect(await stockOf(prisma, riya.variantId)).toBe(10);
 
@@ -177,8 +179,8 @@ describe('Shipping with Shiprocket (e2e)', () => {
     await fakeShiprocket.setTracking(second.shipment!.awb!, {
       status: 'Delivered', statusId: 7,
       activities: [
-        { date: '2026-11-21 16:00:00', activity: 'Delivered to consignee', label: 'DELIVERED' },
-        { date: '2026-11-20 09:00:00', activity: 'Picked up', label: 'PICKED UP' },
+        { date: '2036-11-21 16:00:00', activity: 'Delivered to consignee', label: 'DELIVERED' },
+        { date: '2036-11-20 09:00:00', activity: 'Picked up', label: 'PICKED UP' },
       ],
     });
     expect(await shipping.reconcile()).toBe(0);   // asked a moment ago: not again yet
@@ -210,7 +212,7 @@ describe('Shipping with Shiprocket (e2e)', () => {
     // Booked again (the old one stays as history), then picked up: too late to cancel
     const rebooked = adminOrderSchema.parse((await boss.as('post', `/admin/orders/${order.number}/shipment`, PARCEL).expect(200)).body);
     expect(await prisma.shipment.count()).toBe(2);
-    await webhook(scan(rebooked.shipment!.awb!, 'PICKED UP', '2026-11-19 11:00:00')).expect(200);
+    await webhook(scan(rebooked.shipment!.awb!, 'PICKED UP', '2036-11-19 11:00:00')).expect(200);
     const late = await boss.as('delete', `/admin/orders/${order.number}/shipment`).expect(409);
     expect(problemSchema.parse(late.body).detail).toMatch(/courier has the parcel/);
   });

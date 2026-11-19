@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { ValidationFailedException } from '../common/validation.js';
 import { EmailQueue } from '../email/email-queue.js';
 import { orderRefundedMessage } from '../email/templates.js';
+import { InvoicesService } from '../invoices/invoices.service.js';
 import type { Order, Refund as RefundRow } from '../generated/prisma/client.js';
 import { ORDER_INCLUDE, OrdersService, toOrder } from '../orders/orders.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -32,6 +33,7 @@ export class RefundsService {
     private readonly orders: OrdersService,
     private readonly emails: EmailQueue,
     private readonly audit: AuditService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   async list(number: string): Promise<Refund[]> {
@@ -88,6 +90,9 @@ export class RefundsService {
         await tx.order.update({ where: { id: order.id }, data: { status: 'REFUNDED' } });
       }
       if (input.restock) await this.orders.restock(tx, order.id);
+      // An invoiced order gets a credit note once the refund is final (still pending: when
+      // Razorpay's webhook confirms it, in applyRemoteStatus)
+      await this.invoices.issueCreditNote(tx, refund.id, new Date());
       // Recorded once the money is on its way (a refund Razorpay refused changed nothing).
       // actorId null = the shop refunded by itself.
       await this.audit.record(tx, {
@@ -134,6 +139,7 @@ export class RefundsService {
       const full = before + amount === order.total;
       if (full) await tx.order.update({ where: { id: order.id }, data: { status: 'REFUNDED' } });
       if (input.restock) await this.orders.restock(tx, order.id);
+      await this.invoices.issueCreditNote(tx, refund.id, new Date());
       await this.audit.record(tx, {
         actorId,
         action: 'refund.create',
@@ -152,10 +158,16 @@ export class RefundsService {
   }
 
   // Razorpay's webhook confirms (or fails) a refund that was still pending
+  // (and its credit note, if the order is invoiced, in the same transaction)
   async applyRemoteStatus(providerRefundId: string, status: 'processed' | 'failed'): Promise<void> {
-    await this.prisma.refund.updateMany({
-      where: { providerRefundId, status: 'PENDING' },
-      data: { status: status === 'processed' ? 'PROCESSED' : 'FAILED' },
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.refund.updateMany({
+        where: { providerRefundId, status: 'PENDING' },
+        data: { status: status === 'processed' ? 'PROCESSED' : 'FAILED' },
+      });
+      if (changed.count === 0 || status !== 'processed') return;
+      const refund = await tx.refund.findUniqueOrThrow({ where: { providerRefundId }, select: { id: true } });
+      await this.invoices.issueCreditNote(tx, refund.id, new Date());
     });
   }
 }

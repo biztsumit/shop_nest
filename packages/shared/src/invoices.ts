@@ -144,7 +144,7 @@ export const allocate = (amount: number, weights: number[]): number[] => {
 
 // The tax inside a GST-inclusive `amount`. Within the state, CGST and SGST are each exactly half
 // (computed once, then doubled), so they always match on the invoice.
-const taxOf = (amount: number, rate: number, interState: boolean) => {
+export const taxOf = (amount: number, rate: number, interState: boolean): { cgst: number; sgst: number; igst: number; taxable: number } => {
   if (interState) {
     const igst = Math.round((amount * rate) / (100 + rate));
     return { cgst: 0, sgst: 0, igst, taxable: amount - igst };

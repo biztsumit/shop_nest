@@ -8,14 +8,14 @@ import PDFDocument from 'pdfkit';
 
 const IST = 5.5 * 60 * 60 * 1000;
 // 49950 → "499.50" (Indian digit grouping: 1,04,750.00)
-const money = (paise: number): string => (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const money = (paise: number): string => (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // "17 Nov 2026", in Indian time
-const date = (iso: string): string =>
+export const date = (iso: string): string =>
   new Date(Date.parse(iso) + IST).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-const INK = '#111111';
-const MUTED = '#666666';
-const LINE = '#cccccc';
+export const INK = '#111111';
+export const MUTED = '#666666';
+export const LINE = '#cccccc';
 
 export const renderInvoicePdf = (invoice: Invoice): Promise<Buffer> =>
   new Promise((resolve, reject) => {

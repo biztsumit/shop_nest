@@ -3,7 +3,8 @@ import { checkOut, courierUpdate, createAccount, createCatalog, logIn, resetShop
 
 // Cash on delivery, from both sides: the shopper orders, the admin books the parcel with
 // Shiprocket, the courier's updates move the order on, and the shopper follows the parcel and
-// gets the invoice once it's delivered (and paid).
+// gets the invoice once it's delivered (and paid); a refund the admin records then comes with a
+// credit note the shopper can download.
 
 let admin: Account;
 test.beforeEach(async () => {
@@ -38,8 +39,8 @@ test("ordered with cash on delivery, booked by the admin, tracked to the door", 
   await expect(page.getByText("already being packed for the courier")).toBeVisible();
 
   // The courier picks it up and delivers it (Shiprocket's webhook)
-  await courierUpdate(awb, "PICKED UP", "2026-11-19 11:00:00");
-  await courierUpdate(awb, "DELIVERED", "2026-11-20 15:30:00");
+  await courierUpdate(awb, "PICKED UP", "2036-11-19 11:00:00");
+  await courierUpdate(awb, "DELIVERED", "2036-11-20 15:30:00");
 
   await office.reload();
   await expect(office.getByText("Delivered", { exact: true }).first()).toBeVisible();
@@ -50,4 +51,22 @@ test("ordered with cash on delivery, booked by the admin, tracked to the door", 
   await expect(page.getByText(awb)).toBeVisible();
   await expect(page.getByText("Delivered and paid")).toBeVisible();
   await expect(page.getByRole("button", { name: "Download invoice (PDF)" })).toBeVisible();
+
+  // Part of it comes back: the admin records the refund they paid by UPI, which issues a credit
+  // note against the invoice, and the shopper can download it
+  await office.reload();
+  await office.getByLabel("Amount (₹)").fill("100");
+  await office.getByLabel("Reason").fill("Late delivery");
+  await office.getByLabel("How you paid it back").fill("UPI 412345678901");
+  office.once("dialog", (dialog) => void dialog.accept());
+  await office.getByRole("button", { name: "Record refund" }).click();
+  await expect(office.getByText("Recorded a refund of ₹100")).toBeVisible();
+  await expect(office.getByText(/^CN\d{4}-000001$/)).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Refunds" })).toBeVisible();
+  const creditNote = (await page.getByText(/^CN\d{4}-000001$/).textContent())!;
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: `Download credit note ${creditNote} (PDF)` }).click();
+  expect((await download).suggestedFilename()).toBe(`credit-note-${creditNote}.pdf`);
 });

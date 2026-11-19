@@ -58,7 +58,7 @@ Built one step at a time. Each step: working code, tests, and what's new explain
 
 ## Phase 12: After the sale
 - [ ] 12.1 Shopper returns and size exchanges: request from the order page within 7 days of delivery (items, reason, refund or exchange); admin approves; return pickup booked with Shiprocket; refund or replacement once the parcel is back
-- [ ] 12.2 Credit notes: issued with every refund of an invoiced order; numbered per financial year with no gaps, like invoices; append-only; PDF
+- [x] 12.2 Credit notes: issued with every refund of an invoiced order, once the money is on its way (cash on delivery: when recorded; online: when Razorpay confirms); a partial refund is shared between the invoice lines by what each has left, and together they never take back more or less tax than the invoice charged; their own series (CN2627-000001), numbered per financial year with no gaps; append-only; PDF, listed on the shopper and admin order pages
 - [ ] 12.3 Store credit: refunds can go to a shop wallet (instant, stays in the shop), spent at checkout; used by exchanges
 - [ ] 12.4 Delivery estimate on the product page: PIN code → "Delivery by …" and whether cash on delivery is available (Shiprocket serviceability); checkout warns about PIN codes couriers don't serve
 

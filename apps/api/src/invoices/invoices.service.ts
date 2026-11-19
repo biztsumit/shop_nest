@@ -2,12 +2,15 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   amountInWords,
+  buildCreditNoteLines,
   buildInvoiceLines,
+  creditNoteSchema,
   financialYear,
   GST_STATE_CODES,
   invoiceNumber,
   invoiceSchema,
   stateOfGstin,
+  type CreditNote,
   type Invoice,
 } from '@shop/shared';
 import type { Env } from '../config/env.js';
@@ -102,6 +105,74 @@ export class InvoicesService {
     };
     await db.invoice.create({ data: { orderId, number, financialYear: year, serial, issuedAt: at, data } });
     this.logger.log({ orderId, number }, 'Invoice issued');
+
+    // Refunded while invoices weren't set up (so before this invoice existed): their credit
+    // notes come with it, oldest refund first
+    const refunds = await db.refund.findMany({ where: { orderId, status: 'PROCESSED', creditNote: null }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+    for (const refund of refunds) await this.issueCreditNote(db, refund.id, at);
+  }
+
+  // Issues the credit note for a refund that's now final (PROCESSED), if its order has an
+  // invoice and the refund has no credit note yet. Call it inside the transaction that makes
+  // the refund final.
+  async issueCreditNote(db: Db, refundId: string, at: Date): Promise<void> {
+    const refund = await db.refund.findUniqueOrThrow({
+      where: { id: refundId },
+      select: { orderId: true, amount: true, status: true, reason: true, reference: true, creditNote: { select: { id: true } } },
+    });
+    if (refund.status !== 'PROCESSED' || refund.creditNote) return;
+
+    // The invoice row is LOCKED until this transaction ends, so two refunds of the same order
+    // can't both read the same "earlier credit notes" and take back the same money twice.
+    // (FOR UPDATE only locks: the append-only trigger is about UPDATE statements.)
+    const [locked] = await db.$queryRaw<Array<{ number: string; issued_at: Date; data: unknown }>>`
+      SELECT number, issued_at, data FROM invoices WHERE order_id = ${refund.orderId}::uuid FOR UPDATE`;
+    if (!locked) return;   // no invoice: nothing to correct
+    const invoice = invoiceSchema.parse(locked.data);
+    const earlier = await db.creditNote.findMany({ where: { orderId: refund.orderId }, orderBy: { issuedAt: 'asc' }, select: { data: true } });
+    const { lines, totals } = buildCreditNoteLines({
+      invoice,
+      earlier: earlier.map((n) => creditNoteSchema.parse(n.data)),
+      amount: refund.amount,
+    });
+
+    // Its own series, numbered the same way as invoices (see `issue`)
+    const year = financialYear(at);
+    const [counter] = await db.$queryRaw<Array<{ last: number }>>`
+      INSERT INTO credit_note_counters (financial_year, last) VALUES (${year}, 1)
+      ON CONFLICT (financial_year) DO UPDATE SET last = credit_note_counters.last + 1
+      RETURNING last`;
+    const serial = counter!.last;
+    const number = invoiceNumber(this.config.get('CREDIT_NOTE_PREFIX', { infer: true }), year, serial);
+
+    const data: CreditNote = {
+      number,
+      issuedAt: at.toISOString(),
+      reason: refund.reason,
+      invoice: { number: invoice.number, issuedAt: invoice.issuedAt },
+      orderNumber: invoice.orderNumber,
+      paymentMethod: invoice.paymentMethod,
+      refundReference: refund.reference,
+      seller: invoice.seller,
+      buyer: invoice.buyer,
+      interState: invoice.interState,
+      lines,
+      totals,
+      amountInWords: amountInWords(totals.total),
+    };
+    await db.creditNote.create({ data: { refundId, orderId: refund.orderId, number, financialYear: year, serial, amount: refund.amount, issuedAt: at, data } });
+    this.logger.log({ orderId: refund.orderId, refundId, number }, 'Credit note issued');
+  }
+
+  // Credit note `creditNoteNumber` of order `orderNumber`: the shopper's own (`userId`), or any
+  // order for an admin (`userId` null)
+  async findCreditNote(orderNumber: string, creditNoteNumber: string, userId: string | null): Promise<CreditNote> {
+    const note = await this.prisma.creditNote.findFirst({
+      where: { number: creditNoteNumber, order: { number: orderNumber, ...(userId ? { userId } : {}) } },
+      select: { data: true },
+    });
+    if (!note) throw new NotFoundException('No such credit note');
+    return creditNoteSchema.parse(note.data);
   }
 
   // The invoice of order `number`: the shopper's own (`userId`), or any order for an admin

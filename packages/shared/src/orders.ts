@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addressSchema } from "./address.js";
+import { creditNoteSummarySchema } from "./credit-notes.js";
 import { shipmentSchema } from "./shipping.js";
 
 // ---------- Prices at checkout ----------
@@ -132,6 +133,8 @@ export const orderSchema = totalsSchema.extend({
   returnedAt: z.string().nullable(),
   // The parcel: courier, tracking number and its journey (null until it's booked or shipped)
   shipment: shipmentSchema.nullable(),
+  // Money given back on an invoiced order: one credit note per refund, oldest first
+  creditNotes: z.array(creditNoteSummarySchema),
 });
 
 // One row in "My orders"

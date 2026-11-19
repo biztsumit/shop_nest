@@ -31,11 +31,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 
-// An order with what every view of it shows: its items, and its parcel (the active shipment,
-// with its journey newest first)
+// An order with what every view of it shows: its items, its parcel (the active shipment, with
+// its journey newest first), and the credit notes of its refunds
 export const ORDER_INCLUDE = {
   items: { orderBy: { position: 'asc' } },
   shipments: { where: { cancelledAt: null }, include: { events: { orderBy: { at: 'desc' } } } },
+  creditNotes: { orderBy: { issuedAt: 'asc' }, select: { number: true, amount: true, issuedAt: true } },
 } satisfies Prisma.OrderInclude;
 
 type OrderWithItems = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
@@ -370,6 +371,7 @@ export const toOrder = (o: OrderWithItems): Order => ({
   cancelledAt: iso(o.cancelledAt),
   returnedAt: iso(o.returnedAt),
   shipment: o.shipments[0] ? toShipment(o.shipments[0]) : null,
+  creditNotes: o.creditNotes.map((n) => ({ number: n.number, amount: n.amount, issuedAt: n.issuedAt.toISOString() })),
 });
 
 // A parcel as the shopper sees it

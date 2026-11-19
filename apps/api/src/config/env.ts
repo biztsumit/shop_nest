@@ -83,6 +83,9 @@ const envSchema = z
     SHOP_ADDRESS: z.preprocess(emptyToUndefined, z.string().trim().min(10).max(300).optional()),
     // Starts every invoice number: INV → INV2627-000001 (GST allows 16 characters in all)
     INVOICE_PREFIX: z.string().regex(/^[A-Z]{1,4}$/, 'must be 1 to 4 capital letters').default('INV'),
+    // Starts every credit note number (refunds of invoiced orders): CN → CN2627-000001. Its own
+    // series, so it must differ from INVOICE_PREFIX
+    CREDIT_NOTE_PREFIX: z.string().regex(/^[A-Z]{1,4}$/, 'must be 1 to 4 capital letters').default('CN'),
 
     // ---------- Shipping (Shiprocket) ----------
     // An API user from the Shiprocket panel (Settings → API → Configure → Create an API user: its
@@ -122,6 +125,9 @@ const envSchema = z
       ctx.addIssue({ code: 'custom', path: ['SHIPROCKET_PASSWORD'], message: 'SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD go together: set both or neither' });
     }
     const seller = [env.SHOP_LEGAL_NAME, env.SHOP_GSTIN, env.SHOP_ADDRESS].filter(Boolean).length;
+    if (env.CREDIT_NOTE_PREFIX === env.INVOICE_PREFIX) {
+      ctx.addIssue({ code: 'custom', path: ['CREDIT_NOTE_PREFIX'], message: 'must differ from INVOICE_PREFIX: credit notes are numbered in a series of their own' });
+    }
     if (seller !== 0 && seller !== 3) {
       ctx.addIssue({ code: 'custom', path: ['SHOP_GSTIN'], message: 'SHOP_LEGAL_NAME, SHOP_GSTIN and SHOP_ADDRESS go together: set all three or none' });
     }
