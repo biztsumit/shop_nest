@@ -55,3 +55,21 @@ Built one step at a time. Each step: working code, tests, and what's new explain
 - [x] 11.4 GST invoice PDF for paid orders: HSN code and GST rate per product; issued with the payment (COD: on delivery), numbered per financial year with no gaps; CGST+SGST or IGST by delivery state; append-only
 - [x] 11.5 Shipping with Shiprocket: book from the order page (courier, tracking number, label, pickup; resumable, one active booking per order), cancel before pickup; tracking by webhook and a 30-minute check moves the order on (picked up → shipped, delivered → delivered/paid for COD, back at the shop → returned for COD); other couriers' tracking numbers typed by hand
 - [x] 11.6 Better search: typos corrected against the shop's own words (letters added, dropped, changed or swapped; "tshirt" finds "T-shirt"), every word must match the name or category, the page says what it searched for; suggestions in the search box as you type (products and categories, keyboard and screen-reader friendly, still a plain form without JavaScript)
+
+## Phase 12: After the sale
+- [ ] 12.1 Shopper returns and size exchanges: request from the order page within 7 days of delivery (items, reason, refund or exchange); admin approves; return pickup booked with Shiprocket; refund or replacement once the parcel is back
+- [ ] 12.2 Credit notes: issued with every refund of an invoiced order; numbered per financial year with no gaps, like invoices; append-only; PDF
+- [ ] 12.3 Store credit: refunds can go to a shop wallet (instant, stays in the shop), spent at checkout; used by exchanges
+- [ ] 12.4 Delivery estimate on the product page: PIN code → "Delivery by …" and whether cash on delivery is available (Shiprocket serviceability); checkout warns about PIN codes couriers don't serve
+
+## Phase 13: Helping people buy
+- [ ] 13.1 Size guide (a chart per category, shown on the product page) and fit notes per product
+- [ ] 13.2 Photos per colour: picking a colour shows its photos
+- [ ] 13.3 Recommendations: "You may also like" (same category, similar price) and "Recently viewed", with no tracking service
+- [ ] 13.4 GSTIN at checkout: business buyers' invoices carry their GSTIN (input tax credit)
+
+## Phase 14: Running the shop
+- [ ] 14.1 Low-stock alerts; bulk CSV import and export of products and stock
+- [ ] 14.2 Order updates on WhatsApp or SMS, next to email
+- [x] 14.3 Browser tests with Playwright for the money paths: online payment (and a closed payment window), cash on delivery, admin booking the parcel, courier updates, search suggestions; a separate copy of the shop with fake Razorpay (faked in the browser too) and Shiprocket; in CI
+- [ ] 14.4 Backups and a tested, documented database restore

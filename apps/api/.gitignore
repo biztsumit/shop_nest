@@ -1,0 +1,3 @@
+
+# the browser tests compile the API here (apps/web/browser-tests/start-api.mjs)
+/.browser-test/

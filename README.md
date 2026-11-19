@@ -35,6 +35,7 @@ npm run typecheck  # TypeScript, every package
 npm run lint
 npm run test       # unit tests (no database)
 npm run test:e2e   # the real API over HTTP, against the TEST database
+npm run test:browser  # a real browser clicking through the shop (Playwright)
 ```
 
 Then open http://localhost:4100. The browser only talks to the web app: `/api/*` is forwarded
@@ -58,6 +59,21 @@ End-to-end tests run against a **separate** database, so they never touch your d
 create `shop_nest_test` and put its URL in `apps/api/.env.test` (see `apps/api/.env.example`).
 They refuse to run against any database whose name doesn't end in `_test`, and apply the
 Prisma migrations to it before starting.
+
+### Browser tests
+
+`npm run test:browser` starts a complete, separate copy of the shop and lets Chromium click
+through it like a shopper and an admin would (`apps/web/browser-tests/`): buying with online
+payment and with cash on delivery, closing the payment window, an admin booking the parcel,
+the courier's updates. It uses its own database (`shop_nest_browser_test`, created next to
+`shop_nest_test` the first time), API (port 4200) and web app (4300), so your dev servers keep
+running. Razorpay and Shiprocket are the same fakes the API tests use: Razorpay's payment
+window is replaced in the browser, and its "payments" are signed like real ones.
+
+- First time on a machine: `npx playwright install chromium` (in `apps/web`)
+- Not at the same time as `npm run test:e2e` (they share the fake servers' ports)
+- After a failure: `npx playwright show-report` (in `apps/web`) shows each step, the page at
+  that moment, and its network requests
 
 ## API conventions
 

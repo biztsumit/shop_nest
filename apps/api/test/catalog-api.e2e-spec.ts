@@ -220,14 +220,17 @@ describe('Public catalog (e2e)', () => {
       await make.product('hoodie', { categoryId: clothing.id });
       await make.product('denim-jacket', { categoryId: clothing.id });
       await make.product('hooded-scarf', { status: 'DRAFT' });
+      // Found only through its category's name ("Hoodies"): short, but ranked after the names
+      const hoodies = await make.category('hoodies');
+      await make.product('mug', { categoryId: hoodies.id });
       void empty;   // a category with no products on sale isn't suggested
       const suggest = async (q: string) => productSuggestionsSchema.parse((await http().get(`/api/products/suggest?q=${encodeURIComponent(q)}`).expect(200)).body);
 
       const hoo = await suggest('hoo');
       // Names starting with the word first, then names with a word starting with it; shorter first
-      expect(hoo.products.map((p) => p.slug)).toEqual(['hoodie', 'zip-hoodie', 'pullover-hoodie']);
+      expect(hoo.products.map((p) => p.slug)).toEqual(['hoodie', 'zip-hoodie', 'pullover-hoodie', 'mug']);
       expect(hoo.products[1]).toEqual({ slug: 'zip-hoodie', name: 'Zip Hoodie', price: 49900, category: 'clothing', image: { url: 'https://img.test/hoodie.jpg', alt: 'zip-hoodie photo 1' } });
-      expect(hoo.categories).toEqual([]);
+      expect(hoo.categories).toEqual([{ slug: 'hoodies', name: 'hoodies' }]);   // not hood-ornaments: nothing on sale
       expect(hoo.searchedFor).toBeNull();
 
       expect(await suggest('cloth')).toMatchObject({ categories: [{ slug: 'clothing', name: 'clothing' }] });

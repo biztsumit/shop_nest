@@ -42,3 +42,8 @@ next-env.d.ts
 
 # ...except the template, which documents the settings
 !.env.example
+
+# browser tests (Playwright): the test web server's build folder, reports and traces
+/.next-browser-test/
+/playwright-report/
+/test-results/

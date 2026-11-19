@@ -44,6 +44,16 @@
         "DATABASE_URL",
         "JWT_SECRET"
       ]
+    },
+    "test:browser": {
+      "dependsOn": [
+        "^build"
+      ],
+      "cache": false,
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "CI"
+      ]
     }
   }
 }

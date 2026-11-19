@@ -86,6 +86,63 @@ jobs:
           done
           echo "The API never became healthy. Its output:"; cat api.log; exit 1
 
+  # A real browser clicking through the shop (apps/web/browser-tests): checkout with online
+  # payment and cash on delivery, an admin booking the parcel, the courier's updates. Against a
+  # complete copy of the shop with fake Razorpay and Shiprocket servers.
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shop_nest_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # The browser tests make their own database (shop_nest_browser_test) next to this one
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shop_nest_test?schema=public
+      TURBO_UI: "false"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Playwright's own Chromium, and the Linux libraries it needs
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: npm run test:browser
+
+      # What failed, step by step: open the report, or a trace with npx playwright show-trace
+      - name: Upload the report (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+
   # The Docker images and docker-compose.yml, checked the way someone would use them: build
   # everything, start the whole stack, seed it, and read the catalog THROUGH the storefront.
   docker:

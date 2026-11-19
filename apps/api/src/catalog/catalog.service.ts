@@ -114,7 +114,7 @@ export class CatalogService {
     const first = search.terms[0]!;
     const rank = (name: string): number => {
       const lower = name.toLowerCase();
-      return lower.startsWith(first) ? 0 : lower.split(/[s-]+/).some((w) => w.startsWith(first)) ? 1 : 2;
+      return lower.startsWith(first) ? 0 : lower.split(/[\s-]+/).some((w) => w.startsWith(first)) ? 1 : 2;
     };
     const products = rows
       .sort((a, b) => rank(a.name) - rank(b.name) || a.name.length - b.name.length || a.name.localeCompare(b.name))

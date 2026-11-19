@@ -17,6 +17,8 @@ const IMAGE_HOSTS = (process.env.IMAGE_HOSTS || "res.cloudinary.com,picsum.photo
   .filter(Boolean);
 
 const nextConfig: NextConfig = {
+  // The browser tests run a second dev server next to yours; Next needs a build folder per server
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   cacheComponents: true,
   partialPrefetching: true,
 
