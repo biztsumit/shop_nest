@@ -80,6 +80,9 @@ services:
         sync: false
       - key: SHIPROCKET_PICKUP_LOCATION
         sync: false
+      # The pickup address's PIN code: delivery estimates on product pages and at checkout
+      - key: SHIPROCKET_PICKUP_PINCODE
+        sync: false
       - key: SHIPROCKET_WEBHOOK_TOKEN
         generateValue: true
       # Where return pickups take the parcel (optional: all six, or none)

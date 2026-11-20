@@ -28,8 +28,9 @@ import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './sessi
 import { TrustedOriginGuard } from './trusted-origin.guard.js';
 
 // Stricter than the app-wide limit: 10 attempts a minute per IP address is plenty for a person,
-// and makes guessing passwords (or mass sign-ups) slow
-const STRICT = { default: { limit: 10, ttl: 60_000 } };
+// and makes guessing passwords (or mass sign-ups) slow. AUTH_RATE_LIMIT_PER_MINUTE (checked at
+// startup with the other settings, so it's a valid number here) can change it.
+const STRICT = { default: { limit: () => Number(process.env.AUTH_RATE_LIMIT_PER_MINUTE ?? 10), ttl: 60_000 } };
 
 // Every route here reads or writes the login cookie: refuse requests started by other websites
 @UseGuards(TrustedOriginGuard)

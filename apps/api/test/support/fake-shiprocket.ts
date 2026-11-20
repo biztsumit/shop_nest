@@ -103,6 +103,18 @@ export const startFakeShiprocket = (): Promise<Server> => {
         }
         return send(res, 200, { message: 'Order cancelled successfully.' });
       }
+      if (req.method === 'GET' && path === '/v1/external/courier/serviceability/') {
+        // 7xxxxx: nobody delivers there. 19xxxx: delivered, but nobody collects cash. Anything
+        // else: three couriers, 2, 4 and 6 days, two of them collecting cash.
+        const to = new URL(req.url ?? '/', 'http://fake').searchParams.get('delivery_postcode') ?? '';
+        if (to.startsWith('7')) return send(res, 404, { status: 404, message: 'Delivery postcode not serviceable' });
+        const cod = to.startsWith('19') ? 0 : 1;
+        return send(res, 200, { status: 200, data: { available_courier_companies: [
+          { courier_name: 'Delhivery Surface', estimated_delivery_days: '4', cod },
+          { courier_name: 'Xpressbees', estimated_delivery_days: '2', cod },
+          { courier_name: 'India Post', estimated_delivery_days: '6', cod: 0 },
+        ] } });
+      }
       const track = path.match(/^\/v1\/external\/courier\/track\/awb\/(.+)$/);
       if (req.method === 'GET' && track) {
         const t = tracking.get(decodeURIComponent(track[1]!));

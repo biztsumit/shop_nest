@@ -159,7 +159,7 @@ describe('Shipping with Shiprocket (e2e)', () => {
     const boss = await admin();
     const refused = await riya.place('COD');
     const first = adminOrderSchema.parse((await boss.as('post', `/admin/orders/${refused.number}/shipment`, PARCEL).expect(200)).body);
-    expect((await fakeShiprocket.requests()).requests[0]!.body).toMatchObject({ payment_method: 'COD', transaction_charges: 49, shipping_charges: 49 });   // ₹998: under free delivery
+    expect((await fakeShiprocket.requests()).requests.find((r) => r.path.endsWith('/orders/create/adhoc'))!.body).toMatchObject({ payment_method: 'COD', transaction_charges: 49, shipping_charges: 49 });   // ₹998: under free delivery
     expect(await stockOf(prisma, riya.variantId)).toBe(8);
 
     await webhook(scan(first.shipment!.awb!, 'RTO INITIATED', '2036-11-20 10:00:00')).expect(200);

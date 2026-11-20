@@ -21,5 +21,6 @@ export * from "./email-preferences.js";
 export * from "./invoices.js";
 export * from "./credit-notes.js";
 export * from "./returns.js";
+export * from "./delivery.js";
 export * from "./shipping.js";
 export * from "./search.js";

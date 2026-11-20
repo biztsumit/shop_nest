@@ -61,7 +61,7 @@ Built one step at a time. Each step: working code, tests, and what's new explain
 - [ ] 12.1b Size exchanges: a return that sends out a replacement instead of refunding (with 12.3 store credit for price differences)
 - [x] 12.2 Credit notes: issued with every refund of an invoiced order, once the money is on its way (cash on delivery: when recorded; online: when Razorpay confirms); a partial refund is shared between the invoice lines by what each has left, and together they never take back more or less tax than the invoice charged; their own series (CN2627-000001), numbered per financial year with no gaps; append-only; PDF, listed on the shopper and admin order pages
 - [ ] 12.3 Store credit: refunds can go to a shop wallet (instant, stays in the shop), spent at checkout; used by exchanges
-- [ ] 12.4 Delivery estimate on the product page: PIN code → "Delivery by …" and whether cash on delivery is available (Shiprocket serviceability); checkout warns about PIN codes couriers don't serve
+- [x] 12.4 Delivery estimate on the product page: PIN code → "Delivery by …" (packing days + the couriers' journey) and whether cash on delivery is available (Shiprocket serviceability, remembered per PIN code for 6 hours); the PIN code remembered in the browser; checkout shows the estimate for the chosen address, warns about PIN codes couriers don't serve, and offers no cash on delivery where couriers can't collect cash (the API refuses it too; a Shiprocket outage never blocks an order)
 
 ## Phase 13: Helping people buy
 - [ ] 13.1 Size guide (a chart per category, shown on the product page) and fit notes per product

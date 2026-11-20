@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AddressForm, AddressLines } from "@/components/address-form";
 import { useCart } from "@/components/cart-provider";
+import { DeliveryAnswer, useDeliveryEstimate } from "@/components/delivery-check";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -68,6 +69,11 @@ export function Checkout() {
       cancelled = true;
     };
   }, [cart, coupon, method]);
+
+  // When it would arrive at the chosen address, and whether a courier can collect cash there
+  const pincode = addresses?.find((a) => a.id === addressId)?.pincode ?? null;
+  const delivery = useDeliveryEstimate(pincode);
+  const noCourierCash = delivery !== null && delivery !== "error" && delivery.cod === false;
 
   if (cart && cart.lines.length === 0 && !placing) {
     return (
@@ -156,6 +162,14 @@ export function Checkout() {
                       ))}
                     </div>
                   )}
+                  {address && !adding && (
+                    <div aria-live="polite" className="rounded-xl bg-subtle p-4">
+                      {delivery === null ? <p className="text-sm text-muted">Checking delivery to {address.pincode}…</p> : <DeliveryAnswer estimate={delivery} pincode={address.pincode} />}
+                      {delivery !== null && delivery !== "error" && delivery.serviceable === false && (
+                        <p className="mt-1 text-sm text-muted">You can still order, but if no courier can take it we&apos;ll cancel the order and refund you in full.</p>
+                      )}
+                    </div>
+                  )}
                   {adding ? (
                     <div className="flex flex-col gap-3 border-t border-line pt-5">
                       <h3 className="font-medium">New address</h3>
@@ -171,7 +185,7 @@ export function Checkout() {
                   ) : (
                     <Button variant="secondary" className="w-fit" onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden /> Add a new address</Button>
                   )}
-                  <Button size="lg" className="w-full sm:w-fit" disabled={!address || adding} onClick={() => setStep(1)}>Continue</Button>
+                  <Button size="lg" className="w-full sm:w-fit" disabled={!address || adding} onClick={() => { if (noCourierCash) setMethod("ONLINE"); setStep(1); }}>Continue</Button>
                 </>
               )}
             </Card>
@@ -224,10 +238,10 @@ export function Checkout() {
                 <PaymentOption
                   checked={method === "COD"}
                   onSelect={() => setMethod("COD")}
-                  disabled={!quote.cod.available}
+                  disabled={!quote.cod.available || noCourierCash}
                   Icon={Banknote}
                   title={`Cash on delivery (+${formatPrice(COD_FEE)})`}
-                  text={quote.cod.reason ?? "Pay the courier in cash when your order arrives."}
+                  text={quote.cod.reason ?? (noCourierCash ? `Couriers can't collect cash at PIN code ${pincode}. Please pay online.` : "Pay the courier in cash when your order arrives.")}
                 />
               </div>
               {error && <p role="alert" className="text-sm text-danger">{error}</p>}

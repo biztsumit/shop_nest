@@ -1,7 +1,7 @@
 import { authResponseSchema } from "@shop/shared";
 import { expect, type Page } from "@playwright/test";
 import pg from "pg";
-import { API_URL, databaseUrl, FAKE_RAZORPAY_URL, FAKE_SHIPROCKET_URL, SHIPROCKET_WEBHOOK_TOKEN } from "./settings.mjs";
+import { API_URL, databaseUrl, FAKE_RAZORPAY_URL, FAKE_SHIPROCKET_URL, SHIPROCKET_WEBHOOK_TOKEN, WEB_URL } from "./settings.mjs";
 
 // Helpers for the browser tests. Set-up goes through the API (as an admin's clicks would), so
 // the tests spend their time on what they're about. Only what no endpoint offers (making
@@ -10,7 +10,8 @@ import { API_URL, databaseUrl, FAKE_RAZORPAY_URL, FAKE_SHIPROCKET_URL, SHIPROCKE
 // allowExitOnIdle: the test worker can finish without anyone closing it (test files share it)
 const pool = new pg.Pool({ connectionString: databaseUrl(), max: 2, allowExitOnIdle: true });
 
-// Every table emptied, queued jobs dropped, both fakes back to their first state
+// Every table emptied, queued jobs dropped, both fakes back to their first state, and the web
+// server's cached catalog dropped
 export const resetShop = async (): Promise<void> => {
   const { rows } = await pool.query<{ tablename: string }>(
     "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'",
@@ -18,6 +19,9 @@ export const resetShop = async (): Promise<void> => {
   await pool.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(", ")} CASCADE`);
   await pool.query("DELETE FROM pgboss.job").catch(() => undefined);   // not there before the first start
   await Promise.all([fake(FAKE_RAZORPAY_URL, "reset"), fake(FAKE_SHIPROCKET_URL, "reset")]);
+  // The web server's cached catalog is the previous test's (other ids): drop it
+  const dropped = await fetch(`${WEB_URL}/test-support/reset-cache`, { method: "POST" });
+  if (!dropped.ok) throw new Error(`Dropping the web server's cached catalog failed: ${dropped.status}`);
 };
 
 const fake = async <T>(base: string, path: string, body: object = {}): Promise<T> => {
@@ -105,7 +109,8 @@ export const fakeRazorpayCheckout = async (page: Page): Promise<void> => {
 };
 
 // From the product page to the payment step, with a new delivery address
-export const checkOut = async (page: Page): Promise<void> => {
+// `to`: where it goes (the fake couriers answer by PIN code: 19xxxx no cash on delivery)
+export const checkOut = async (page: Page, to = { city: "Pune", pincode: "411001", state: "Maharashtra" }): Promise<void> => {
   await page.getByRole("button", { name: "Add to cart" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
 
@@ -113,9 +118,9 @@ export const checkOut = async (page: Page): Promise<void> => {
   await page.getByLabel("Full name").fill("Riya Rao");
   await page.getByLabel("Mobile number").fill("9876543210");
   await page.getByLabel("Flat, house, building").fill("4 Lake View");
-  await page.getByLabel("City").fill("Pune");
-  await page.getByLabel("PIN code").fill("411001");
-  await page.getByLabel("State").selectOption("Maharashtra");
+  await page.getByLabel("City").fill(to.city);
+  await page.getByLabel("PIN code").fill(to.pincode);
+  await page.getByLabel("State").selectOption(to.state);
   await page.getByRole("button", { name: "Add address" }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 

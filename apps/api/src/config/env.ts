@@ -25,6 +25,9 @@ const envSchema = z
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
     // Requests per minute from one client (by IP address) before it gets 429 Too Many Requests
     RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(120),
+    // The stricter limit on signing up and logging in (per minute, per IP address). Only the
+    // browser tests raise it: their browser signs in from one address, many times a minute.
+    AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
     // Which proxies may tell us the client's real IP (X-Forwarded-For). Requests reach the API
     // through the Next.js server, so without this EVERY shopper would look like that one
     // server and share one rate limit. "loopback" = only proxies on this same machine.
@@ -99,6 +102,11 @@ const envSchema = z
     SHIPROCKET_WEBHOOK_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16, 'must be at least 16 characters').optional()),
     // Only changed by tests, which point it at a fake Shiprocket server
     SHIPROCKET_API_URL: z.url().default('https://apiv2.shiprocket.in'),
+    // The PIN code of the pickup address: delivery estimates ("Delivery by Tue, 24 Nov") ask the
+    // couriers about journeys from here. Without it (or without Shiprocket), no estimates.
+    SHIPROCKET_PICKUP_PINCODE: z.preprocess(emptyToUndefined, z.string().regex(/^[1-9]\d{5}$/, 'must be a 6-digit PIN code').optional()),
+    // Working days the shop takes to pack an order and hand it to the courier (added to estimates)
+    DISPATCH_DAYS: z.coerce.number().int().min(0).max(10).default(1),
     // Where RETURN pickups take the parcel (your shop or warehouse). All six, or none: without
     // them, return pickups are arranged by hand (the admin marks the parcel received).
     RETURN_TO_NAME: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(100).optional()),

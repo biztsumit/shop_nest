@@ -46,6 +46,7 @@ export const apiEnv = () => ({
   JWT_SECRET: "browser-tests-only-secret-0123456789-abcdefghijklmnop",
   // Every request comes from this one machine: don't let the rate limit get in the way
   RATE_LIMIT_PER_MINUTE: "10000",
+  AUTH_RATE_LIMIT_PER_MINUTE: "10000",
   EMAIL_TRANSPORT: "memory",
   EMAIL_REDIRECT_TO: "",
   JOB_SCHEDULES_ENABLED: "false",
@@ -57,6 +58,7 @@ export const apiEnv = () => ({
   SHIPROCKET_PASSWORD: "fake-shiprocket-password",
   SHIPROCKET_WEBHOOK_TOKEN,
   SHIPROCKET_API_URL: FAKE_SHIPROCKET_URL,
+  SHIPROCKET_PICKUP_PINCODE: "560058",
   RETURN_TO_NAME: "Shop Nest Returns",
   RETURN_TO_ADDRESS: "Unit 4, Peenya Industrial Area",
   RETURN_TO_CITY: "Bengaluru",

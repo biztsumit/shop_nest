@@ -44,7 +44,8 @@ export default defineConfig({
       // inside node_modules, which file watchers skip: your dev server watching it locked its files
       command: `npx next dev -p ${WEB_PORT}`,
       url: WEB_URL,
-      env: { API_URL, NEXT_DIST_DIR: "node_modules/.cache/next-browser-test" },
+      // BROWSER_TEST: switches on the route the tests use to drop cached catalog data
+      env: { API_URL, NEXT_DIST_DIR: "node_modules/.cache/next-browser-test", BROWSER_TEST: "1" },
       timeout: 180_000,
     },
   ],

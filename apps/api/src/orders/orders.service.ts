@@ -30,6 +30,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { CartService } from '../cart/cart.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CouponsService } from '../coupons/coupons.service.js';
+import { DeliveryService } from '../delivery/delivery.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 
 // A return with its items and its pickup (the active return shipment, journey newest first)
@@ -62,6 +63,7 @@ export class OrdersService {
     private readonly config: ConfigService<Env, true>,
     private readonly metrics: MetricsService,
     private readonly emails: EmailQueue,
+    private readonly delivery: DeliveryService,
   ) {}
 
   // What checkout would cost right now (the cart's buyable lines, a coupon, delivery, and the
@@ -87,6 +89,16 @@ export class OrdersService {
 
     const earlier = await this.findByKey(userId, idempotencyKey);
     if (earlier) return { order: replay(earlier, requestHash), replayed: true };
+
+    // Cash on delivery only where a courier can collect cash. Asked here, before the
+    // transaction (it's a call to Shiprocket). If the couriers can't be asked right now, the
+    // order goes ahead: an outage shouldn't stop sales.
+    if (input.paymentMethod === 'COD') {
+      const address = await this.prisma.address.findFirst({ where: { id: input.addressId, userId }, select: { pincode: true } });
+      if (address && (await this.delivery.estimate(address.pincode)).cod === false) {
+        throw refuseCod(`Couriers can't collect cash at PIN code ${address.pincode}. Please pay online.`);
+      }
+    }
 
     try {
       const order = await this.prisma.$transaction((tx) => this.create(tx, userId, input, idempotencyKey, requestHash));

@@ -3,6 +3,7 @@
 import type { ProductDetail } from "@shop/shared";
 import { Check, Truck } from "lucide-react";
 import { useState } from "react";
+import { DeliveryCheck } from "@/components/delivery-check";
 import { Price } from "@/components/ui/price";
 import { WishlistButton } from "@/components/wishlist-button";
 import { cn } from "@/lib/cn";
@@ -73,6 +74,7 @@ export function PurchasePanel({ product }: { product: ProductDetail }) {
         <WishlistButton productId={product.id} name={product.name} withLabel />
       </div>
 
+      <DeliveryCheck />
       <p className="flex items-center gap-2 text-sm text-muted">
         <Truck className="size-4" aria-hidden /> Free delivery across India on orders from ₹999
       </p>

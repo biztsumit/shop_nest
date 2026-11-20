@@ -19,6 +19,7 @@ import { MaintenanceModule } from './maintenance/maintenance.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { DeliveryModule } from './delivery/delivery.module.js';
 import { ReturnsModule } from './returns/returns.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -68,6 +69,7 @@ import { WishlistModule } from './wishlist/wishlist.module.js';
     PaymentsModule,
     ShippingModule,
     ReturnsModule,
+    DeliveryModule,
     MaintenanceModule,
     AdminModule,
     UploadsModule,

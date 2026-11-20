@@ -143,6 +143,23 @@ export class ShiprocketClient {
     if (res.pickup_status !== 1) throw this.refused('request a pickup', res.message);
   }
 
+  // Which couriers deliver from `from` to `to` (PIN codes), how long they take, and whether
+  // they collect cash. An empty list = nobody delivers there.
+  async serviceability(from: string, to: string, weightKg: number): Promise<Array<{ courierName: string; days: number; cod: boolean }>> {
+    const query = new URLSearchParams({ pickup_postcode: from, delivery_postcode: to, weight: String(weightKg), cod: '0' });
+    let res: { status?: number; data?: { available_courier_companies?: Array<{ courier_name?: string; estimated_delivery_days?: string | number; cod?: number }> } };
+    try {
+      res = await this.call('check delivery', 'GET', `/v1/external/courier/serviceability/?${query}`);
+    } catch (err) {
+      // "Not serviceable" comes back as a 404 refusal: that's an answer, not a failure
+      if (err instanceof BadGatewayException && /not serviceable|no courier/i.test(err.message)) return [];
+      throw err;
+    }
+    return (res.data?.available_courier_companies ?? [])
+      .map((c) => ({ courierName: c.courier_name ?? 'Courier', days: Number(c.estimated_delivery_days), cod: c.cod === 1 }))
+      .filter((c) => Number.isFinite(c.days) && c.days > 0);
+  }
+
   // The shipping label (a PDF on Shiprocket's servers) to print and stick on the parcel
   async label(shipmentId: string): Promise<string> {
     const res = await this.call<{ label_created?: number; label_url?: string; message?: string }>('make the label', 'POST', '/v1/external/courier/generate/label', { shipment_id: [Number(shipmentId)] });
