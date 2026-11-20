@@ -192,3 +192,68 @@ export const cartReminderMessage = (
     text: `Still thinking it over, ${name}?\n\nYour cart is saved and waiting:\n${list.map((item) => `- ${item}`).join('\n')}\n\nSubtotal: ${formatPrice(subtotal)}\nFinish checking out: ${link}\n\nDon't want these reminders? Turn them off: ${unsubscribeLink}\n`,
   };
 };
+
+// ---------- Returns ----------
+
+type ReturnForEmail = {
+  number: string;
+  orderNumber: string;
+  refundAmount: number;
+  items: Array<{ productName: string; options: Record<string, string>; quantity: number }>;
+};
+
+const returnItemLines = (r: ReturnForEmail): string =>
+  r.items.map((i) => {
+    const options = Object.values(i.options).join(' / ');
+    return `${i.productName}${options ? ` (${options})` : ''} × ${i.quantity}`;
+  }).join('\n');
+
+const returnItemList = (r: ReturnForEmail): string =>
+  `<ul>${returnItemLines(r).split('\n').map((line) => `<li>${escape(line)}</li>`).join('')}</ul>`;
+
+// The shopper asked to send items back: what happens next
+export const returnRequestedMessage = (to: string, name: string, r: ReturnForEmail, link: string): EmailMessage => ({
+  to,
+  subject: `We've got your return request ${r.number}`,
+  html: layout(
+    `Hi ${name},`,
+    `<p>You've asked to return these items from order <strong>${escape(r.orderNumber)}</strong>:</p>${returnItemList(r)}
+     <p>We'll look at it within a working day. Once it's approved, a courier comes to collect the parcel, and we refund <strong>${formatPrice(r.refundAmount)}</strong> when it's back with us.</p>${button(link, 'See your return')}`,
+  ),
+  text: `Hi ${name},\n\nYou've asked to return these items from order ${r.orderNumber}:\n${returnItemLines(r)}\n\nWe'll look at it within a working day. Once it's approved, a courier comes to collect the parcel, and we refund ${formatPrice(r.refundAmount)} when it's back with us.\nSee your return: ${link}\n`,
+});
+
+export const returnApprovedMessage = (to: string, name: string, r: ReturnForEmail, link: string): EmailMessage => ({
+  to,
+  subject: `Return ${r.number} approved`,
+  html: layout(
+    `Hi ${name},`,
+    `<p>Your return <strong>${escape(r.number)}</strong> (order ${escape(r.orderNumber)}) is approved. Please pack the items in their original packaging, with any tags still on:</p>${returnItemList(r)}
+     <p>A courier will come to the delivery address to collect it; we'll email the tracking details once it's booked. We refund <strong>${formatPrice(r.refundAmount)}</strong> as soon as the parcel is back with us.</p>${button(link, 'See your return')}`,
+  ),
+  text: `Hi ${name},\n\nYour return ${r.number} (order ${r.orderNumber}) is approved. Please pack the items in their original packaging, with any tags still on:\n${returnItemLines(r)}\n\nA courier will come to the delivery address to collect it; we'll email the tracking details once it's booked. We refund ${formatPrice(r.refundAmount)} as soon as the parcel is back with us.\nSee your return: ${link}\n`,
+});
+
+// The return pickup is booked: who's coming, and the tracking number
+export const returnPickupBookedMessage = (to: string, name: string, r: ReturnForEmail, pickup: { courierName: string; awb: string; trackingUrl: string | null }, link: string): EmailMessage => ({
+  to,
+  subject: `A courier is coming for return ${r.number}`,
+  html: layout(
+    `Hi ${name},`,
+    `<p>${escape(pickup.courierName)} will collect your return <strong>${escape(r.number)}</strong> from the delivery address, usually within 1–2 working days. Tracking number: <strong>${escape(pickup.awb)}</strong>.</p>
+     <p>Please have the parcel packed and ready.</p>${button(pickup.trackingUrl ?? link, pickup.trackingUrl ? 'Track the pickup' : 'See your return')}`,
+  ),
+  text: `Hi ${name},\n\n${pickup.courierName} will collect your return ${r.number} from the delivery address, usually within 1-2 working days. Tracking number: ${pickup.awb}.\nPlease have the parcel packed and ready.\n${pickup.trackingUrl ? `Track the pickup: ${pickup.trackingUrl}` : `See your return: ${link}`}\n`,
+});
+
+export const returnRejectedMessage = (to: string, name: string, r: ReturnForEmail, reason: string, link: string): EmailMessage => ({
+  to,
+  subject: `About your return ${r.number}`,
+  html: layout(
+    `Hi ${name},`,
+    `<p>We're sorry, we can't accept return <strong>${escape(r.number)}</strong> (order ${escape(r.orderNumber)}).</p>
+     <p><strong>Why:</strong> ${escape(reason)}</p>
+     <p>If you think we've got it wrong, just reply to this email.</p>${button(link, 'See your order')}`,
+  ),
+  text: `Hi ${name},\n\nWe're sorry, we can't accept return ${r.number} (order ${r.orderNumber}).\nWhy: ${reason}\nIf you think we've got it wrong, just reply to this email.\nSee your order: ${link}\n`,
+});

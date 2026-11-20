@@ -19,6 +19,7 @@ import { formatDateTime, formatOptions } from "@/lib/format";
 import { useLoad } from "@/lib/use-load";
 import { AdminHeader } from "../../admin-shell";
 import { AuditTrail } from "../../audit-trail";
+import { AdminReturns } from "./admin-returns";
 
 export function AdminOrderView({ number }: { number: string }) {
   const { data: order, error, setData, reload } = useLoad(`/admin/orders/${number}`, adminOrderSchema);
@@ -99,9 +100,10 @@ export function AdminOrderView({ number }: { number: string }) {
               <div className="flex justify-between font-semibold"><dt>{cod ? "To collect on delivery" : "Total"}</dt><dd className="tabular-nums">{formatPrice(order.total)}</dd></div>
             </dl>
           </Card>
+          <AdminReturns order={order} onChange={setData} />
           <Payment order={order} onRefunded={reload} />
           {/* Loads again whenever the order moves on or gets a refund */}
-          <AuditTrail key={`${order.status}-${order.refunds.length}`} entityType="order" entityId={order.number} />
+          <AuditTrail key={`${order.status}-${order.refunds.length}-${order.returns.map((r) => r.status).join()}`} entityType="order" entityId={order.number} />
         </div>
         <div className="flex flex-col gap-6">
           <Card className="flex flex-col gap-1 p-5 text-sm">

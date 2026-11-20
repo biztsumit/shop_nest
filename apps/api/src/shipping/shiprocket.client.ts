@@ -31,6 +31,39 @@ export type ShiprocketOrderInput = {
   weight: number;
 };
 
+// What we send to book a RETURN pickup: the courier collects from the shopper ("pickup_*") and
+// brings it to the shop ("shipping_*")
+export type ShiprocketReturnInput = {
+  order_id: string;                 // "RT000001"
+  order_date: string;
+  pickup_customer_name: string;
+  pickup_address: string;
+  pickup_address_2: string;
+  pickup_city: string;
+  pickup_state: string;
+  pickup_country: 'India';
+  pickup_pincode: string;
+  pickup_email: string;
+  pickup_phone: string;
+  shipping_customer_name: string;
+  shipping_address: string;
+  shipping_city: string;
+  shipping_state: string;
+  shipping_country: 'India';
+  shipping_pincode: string;
+  shipping_phone: string;
+  order_items: Array<{ name: string; sku: string; units: number; selling_price: number; hsn: string }>;
+  payment_method: 'Prepaid';
+  sub_total: number;
+  length: number;
+  breadth: number;
+  height: number;
+  weight: number;
+};
+
+// Where return pickups take the parcel (RETURN_TO_* settings)
+export type ReturnAddress = { name: string; address: string; city: string; state: string; pincode: string; phone: string };
+
 // One step of the journey, in a tracking answer or a webhook
 export type ShiprocketScan = { date: string; status?: string; activity: string; location?: string; 'sr-status-label'?: string };
 
@@ -64,6 +97,20 @@ export class ShiprocketClient {
     return this.config.get('SHIPROCKET_PICKUP_LOCATION', { infer: true });
   }
 
+  // Where returns go, or null when it isn't set (then return pickups can't be booked here)
+  get returnAddress(): ReturnAddress | null {
+    const get = <K extends 'RETURN_TO_NAME' | 'RETURN_TO_ADDRESS' | 'RETURN_TO_CITY' | 'RETURN_TO_STATE' | 'RETURN_TO_PINCODE' | 'RETURN_TO_PHONE'>(key: K) =>
+      this.config.get(key, { infer: true }) as string | undefined;
+    const [name, address, city, state, pincode, phone] = [get('RETURN_TO_NAME'), get('RETURN_TO_ADDRESS'), get('RETURN_TO_CITY'), get('RETURN_TO_STATE'), get('RETURN_TO_PINCODE'), get('RETURN_TO_PHONE')];
+    if (!name || !address || !city || !state || !pincode || !phone) return null;
+    return { name, address, city, state, pincode, phone };
+  }
+
+  // Return pickups can be booked: Shiprocket's keys, and the address returns go to
+  get returnsEnabled(): boolean {
+    return this.enabled && this.returnAddress !== null;
+  }
+
   // POST /orders/create/adhoc: tells Shiprocket about the order. Gives its order and shipment ids.
   async createOrder(input: ShiprocketOrderInput): Promise<{ orderId: string; shipmentId: string }> {
     const res = await this.call<{ order_id?: number; shipment_id?: number; message?: string }>('create order', 'POST', '/v1/external/orders/create/adhoc', input);
@@ -71,10 +118,19 @@ export class ShiprocketClient {
     return { orderId: String(res.order_id), shipmentId: String(res.shipment_id) };
   }
 
-  // Picks a courier (the account's rules decide which) and gets the tracking number (AWB)
-  async assignAwb(shipmentId: string): Promise<{ awb: string; courierName: string }> {
+  // POST /orders/create/return: a return order (the courier collects from the shopper). Gives
+  // its order and shipment ids, like createOrder.
+  async createReturnOrder(input: ShiprocketReturnInput): Promise<{ orderId: string; shipmentId: string }> {
+    const res = await this.call<{ order_id?: number; shipment_id?: number; message?: string }>('create the return', 'POST', '/v1/external/orders/create/return', input);
+    if (!res.order_id || !res.shipment_id) throw this.refused('create the return', res.message);
+    return { orderId: String(res.order_id), shipmentId: String(res.shipment_id) };
+  }
+
+  // Picks a courier (the account's rules decide which) and gets the tracking number (AWB). For
+  // a return, the courier is asked to collect (is_return), which also schedules the pickup.
+  async assignAwb(shipmentId: string, isReturn = false): Promise<{ awb: string; courierName: string }> {
     const res = await this.call<{ awb_assign_status?: number; message?: string; response?: { data?: { awb_code?: string; courier_name?: string; awb_assign_error?: string } } }>(
-      'assign a courier', 'POST', '/v1/external/courier/assign/awb', { shipment_id: Number(shipmentId) },
+      'assign a courier', 'POST', '/v1/external/courier/assign/awb', { shipment_id: Number(shipmentId), ...(isReturn && { is_return: 1 }) },
     );
     const data = res.response?.data;
     if (res.awb_assign_status !== 1 || !data?.awb_code) throw this.refused('assign a courier', data?.awb_assign_error ?? res.message);

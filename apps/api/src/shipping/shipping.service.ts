@@ -4,6 +4,7 @@ import { AdminOrdersService } from '../admin/admin-orders.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ReturnsService } from '../returns/returns.service.js';
 import { ShiprocketClient, type ShiprocketOrderInput, type ShiprocketScan } from './shiprocket.client.js';
 
 // What a courier told us about a parcel, from a webhook or from asking (the tracking job)
@@ -30,7 +31,7 @@ const READY_TO_SHIP = ['PAID', 'CONFIRMED'] as const;
 const SHIPMENT_FOR_ORDER = {
   items: { orderBy: { position: 'asc' } },
   user: { select: { email: true } },
-  shipments: { where: { cancelledAt: null } },
+  shipments: { where: { cancelledAt: null, returnId: null } },
 } satisfies Prisma.OrderInclude;
 type OrderForBooking = Prisma.OrderGetPayload<{ include: typeof SHIPMENT_FOR_ORDER }>;
 
@@ -42,7 +43,8 @@ const clip = (text: string, max: number): string => text.slice(0, max);
 // before pickup, and following it. Tracking reaches us two ways: Shiprocket's webhook (at once),
 // and a job every 30 minutes that asks about parcels still on their way (for webhooks that never
 // arrived). Both go through applyUpdate, which moves the ORDER on: picked up → shipped,
-// delivered → delivered (cash on delivery: paid), back at the shop → returned.
+// delivered → delivered (cash on delivery: paid), back at the shop → returned. A RETURN
+// pickup's journey moves its return instead: reaching the shop → received.
 @Injectable()
 export class ShippingService {
   private readonly logger = new Logger(ShippingService.name);
@@ -52,6 +54,7 @@ export class ShippingService {
     private readonly shiprocket: ShiprocketClient,
     private readonly orders: AdminOrdersService,
     private readonly audit: AuditService,
+    private readonly returns: ReturnsService,
   ) {}
 
   // Books the order's parcel. Several calls to Shiprocket, any of which can fail, so each step
@@ -142,7 +145,7 @@ export class ShippingService {
   // Calls the booking off, before the courier has the parcel. The order is ready to ship again
   // (or can be cancelled, for cash on delivery).
   async cancel(number: string, actorId: string): Promise<AdminOrder> {
-    const order = await this.prisma.order.findUnique({ where: { number }, include: { shipments: { where: { cancelledAt: null } } } });
+    const order = await this.prisma.order.findUnique({ where: { number }, include: { shipments: { where: { cancelledAt: null, returnId: null } } } });
     if (!order) throw new NotFoundException('No such order');
     const shipment = order.shipments[0];
     if (!shipment) throw new ConflictException('This order has no booked parcel.');
@@ -196,8 +199,12 @@ export class ShippingService {
         provider: 'SHIPROCKET',
         cancelledAt: null,
         awb: { not: null },
-        order: { status: { in: ['PAID', 'CONFIRMED', 'SHIPPED'] } },
-        OR: [{ checkedAt: null }, { checkedAt: { lt: new Date(now.getTime() - 25 * 60 * 1000) } }],
+        // Parcels going out that haven't arrived, and return pickups not back yet
+        OR: [
+          { returnId: null, order: { status: { in: ['PAID', 'CONFIRMED', 'SHIPPED'] } } },
+          { returnRequest: { status: 'APPROVED' } },
+        ],
+        AND: [{ OR: [{ checkedAt: null }, { checkedAt: { lt: new Date(now.getTime() - 25 * 60 * 1000) } }] }],
       },
       orderBy: [{ checkedAt: { sort: 'asc', nulls: 'first' } }],
       take: 50,
@@ -235,10 +242,18 @@ export class ShippingService {
 
     const shipment = await this.prisma.shipment.findUniqueOrThrow({ where: { id: shipmentId }, include: { order: { select: { number: true, status: true, paymentMethod: true } } } });
     if (shipment.cancelledAt) return;
-    const { number, paymentMethod } = shipment.order;
-    let status = shipment.order.status;
     const via = `Shiprocket: ${update.status}`;
     const phase = shipmentPhase(update.status, update.statusId);
+
+    if (shipment.returnId) {
+      // A return pickup: "delivered" (or "returned") means it reached the shop
+      if (phase === 'delivered' || phase === 'returned') await this.returns.receivedByCourier(shipment.returnId, via);
+      if (phase === 'cancelled') await this.prisma.shipment.updateMany({ where: { id: shipmentId, cancelledAt: null }, data: { cancelledAt: new Date() } });
+      return;
+    }
+
+    const { number, paymentMethod } = shipment.order;
+    let status = shipment.order.status;
 
     if ((phase === 'moving' || phase === 'delivered' || phase === 'returned') && (READY_TO_SHIP as readonly string[]).includes(status)) {
       status = (await this.quietly(this.orders.move(number, 'ship', null, { via })))?.status ?? status;

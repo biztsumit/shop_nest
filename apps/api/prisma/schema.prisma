@@ -325,6 +325,7 @@ model Order {
   invoice          Invoice?
   creditNotes      CreditNote[]
   shipments        Shipment[]
+  returns          ReturnRequest[]
 
   @@unique([userId, idempotencyKey])
   // "My orders", newest first
@@ -355,6 +356,7 @@ model OrderItem {
   hsnCode     String          @default("") @map("hsn_code") @db.VarChar(8)
   gstRate     Int             @default(18) @map("gst_rate")
   position    Int             @default(0)
+  returnItems ReturnItem[]
 
   @@index([orderId])
   @@index([variantId])
@@ -495,22 +497,24 @@ enum RefundStatus {
 //   cash on delivery: paid back by the shop outside the site, e.g. by UPI or bank transfer, and
 //   only RECORDED here (payment_id null, reference = the UPI/bank reference; PROCESSED at once)
 model Refund {
-  id               String       @id @default(uuid(7)) @db.Uuid
-  orderId          String       @map("order_id") @db.Uuid
-  order            Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  paymentId        String?      @map("payment_id") @db.Uuid
-  payment          Payment?     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  providerRefundId String?      @unique @map("provider_refund_id") @db.VarChar(64) // "rfnd_..."
-  reference        String?      @db.VarChar(100) // cash on delivery: how it was paid back
+  id               String         @id @default(uuid(7)) @db.Uuid
+  orderId          String         @map("order_id") @db.Uuid
+  order            Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId        String?        @map("payment_id") @db.Uuid
+  payment          Payment?       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  providerRefundId String?        @unique @map("provider_refund_id") @db.VarChar(64) // "rfnd_..."
+  reference        String?        @db.VarChar(100) // cash on delivery: how it was paid back
   amount           Int // paise
-  status           RefundStatus @default(PENDING)
-  reason           String       @db.VarChar(200)
+  status           RefundStatus   @default(PENDING)
+  reason           String         @db.VarChar(200)
   // Which admin did it (null = the shop itself, e.g. a payment that arrived too late)
-  createdById      String?      @map("created_by_id") @db.Uuid
-  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdById      String?        @map("created_by_id") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Issued once the money is on its way back, if the order has a GST invoice
   creditNote       CreditNote?
+  // The return it paid for, if any
+  returnRequest    ReturnRequest?
 
   @@index([orderId])
   @@index([paymentId])
@@ -638,6 +642,74 @@ model CreditNoteCounter {
   @@map("credit_note_counters")
 }
 
+enum ReturnStatus {
+  REQUESTED // the shopper asked; they can still cancel
+  APPROVED // the shop agreed; the pickup is booked (or arranged)
+  RECEIVED // back at the shop, items back on sale
+  REFUNDED // the money is on its way back
+  REJECTED
+  CANCELLED // by the shopper, before approval
+
+  @@map("return_status")
+}
+
+enum ReturnReason {
+  WRONG_SIZE
+  DAMAGED
+  NOT_AS_DESCRIBED
+  WRONG_ITEM
+  CHANGED_MIND
+  OTHER
+
+  @@map("return_reason")
+}
+
+// A shopper sending items back from a delivered order (see returns.ts in @shop/shared). An order
+// has at most one OPEN return (requested, approved or received: a partial unique index).
+model ReturnRequest {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  // "RT000001", from a sequence, like order numbers
+  number          String       @unique @default(dbgenerated("('RT'::text || lpad((nextval('return_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  orderId         String       @map("order_id") @db.Uuid
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  status          ReturnStatus @default(REQUESTED)
+  reason          ReturnReason
+  note            String       @default("") @db.VarChar(500)
+  refundAmount    Int          @map("refund_amount") // paise: the items' amounts added up
+  rejectionReason String?      @map("rejection_reason") @db.VarChar(300)
+  // Set while the refund is being made (a claim, so two clicks can't refund twice)
+  refundingAt     DateTime?    @map("refunding_at") @db.Timestamptz(3)
+  refundId        String?      @unique @map("refund_id") @db.Uuid
+  refund          Refund?      @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  items           ReturnItem[]
+  shipments       Shipment[]
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  approvedAt      DateTime?    @map("approved_at") @db.Timestamptz(3)
+  receivedAt      DateTime?    @map("received_at") @db.Timestamptz(3)
+  refundedAt      DateTime?    @map("refunded_at") @db.Timestamptz(3)
+  closedAt        DateTime?    @map("closed_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([orderId])
+  // The admin's list: open ones, oldest first
+  @@index([status, createdAt])
+  @@map("returns")
+}
+
+model ReturnItem {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  returnId      String        @map("return_id") @db.Uuid
+  returnRequest ReturnRequest @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  orderItemId   String        @map("order_item_id") @db.Uuid
+  orderItem     OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  quantity      Int
+  amount        Int // paise: what comes back for these (see returnAmounts)
+
+  @@unique([returnId, orderItemId])
+  @@index([orderItemId])
+  @@map("return_items")
+}
+
 enum ShipmentProvider {
   SHIPROCKET // booked through Shiprocket's API; tracking arrives by webhook
   MANUAL // sent another way: the admin typed the courier and tracking number
@@ -669,6 +741,10 @@ model Shipment {
   // When the tracking job last asked the courier (in case a webhook went missing)
   checkedAt          DateTime?        @map("checked_at") @db.Timestamptz(3)
   cancelledAt        DateTime?        @map("cancelled_at") @db.Timestamptz(3)
+  // Set for a RETURN pickup: the courier collects the parcel from the shopper and brings it
+  // back. Null = the order's own parcel, going out. (One active of each: see the migrations.)
+  returnId           String?          @map("return_id") @db.Uuid
+  returnRequest      ReturnRequest?   @relation(fields: [returnId], references: [id], onDelete: Restrict)
   events             ShipmentEvent[]
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)

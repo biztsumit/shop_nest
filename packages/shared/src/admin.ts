@@ -109,6 +109,8 @@ export const adminOrderSchema = orderSchema.extend({
   shipment: adminShipmentSchema.nullable(),
   // Whether parcels can be booked with Shiprocket from this page (the shop has its keys)
   shiprocketEnabled: z.boolean(),
+  // Whether return pickups can be booked with Shiprocket (its keys, and the address returns go to)
+  returnPickupEnabled: z.boolean(),
 });
 
 // ---------- Reviews ----------

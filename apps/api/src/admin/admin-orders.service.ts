@@ -77,7 +77,10 @@ export class AdminOrdersService {
   async get(number: string): Promise<AdminOrder> {
     const order = await this.prisma.order.findUnique({ where: { number }, include: ADMIN_INCLUDE });
     if (!order) throw new NotFoundException('No such order');
-    return toAdminOrder(order, Boolean(this.config.get('SHIPROCKET_EMAIL', { infer: true })));
+    const shiprocketEnabled = Boolean(this.config.get('SHIPROCKET_EMAIL', { infer: true }));
+    // Return pickups also need the address returns go to (all RETURN_TO_* settings go together)
+    const returnPickupEnabled = shiprocketEnabled && Boolean(this.config.get('RETURN_TO_ADDRESS', { infer: true }));
+    return toAdminOrder(order, shiprocketEnabled, returnPickupEnabled);
   }
 
   async move(number: string, move: keyof typeof MOVES, actorId: string | null, { via, tracking }: MoveOptions = {}): Promise<AdminOrder> {
@@ -128,7 +131,7 @@ export class AdminOrdersService {
   // Unpaid online orders, and cash-on-delivery orders not yet shipped. A paid order gets its
   // money back through a refund instead.
   async cancel(number: string, actorId: string): Promise<AdminOrder> {
-    const order = await this.prisma.order.findUnique({ where: { number }, include: { shipments: { where: { cancelledAt: null }, select: { id: true } } } });
+    const order = await this.prisma.order.findUnique({ where: { number }, include: { shipments: { where: { cancelledAt: null, returnId: null }, select: { id: true } } } });
     if (!order) throw new NotFoundException('No such order');
     if (order.shipments.length > 0) {
       throw new ConflictException('This order has a parcel booked with the courier. Cancel the shipment first, then the order.');
@@ -194,7 +197,7 @@ export class AdminOrdersService {
 // "PENDING_PAYMENT" → "pending payment", for messages and the audit log
 const statusWords = (status: OrderStatus): string => status.toLowerCase().replace('_', ' ');
 
-const toAdminOrder = (o: AdminRow, shiprocketEnabled: boolean): AdminOrder => ({
+const toAdminOrder = (o: AdminRow, shiprocketEnabled: boolean, returnPickupEnabled: boolean): AdminOrder => ({
   ...toOrder(o),
   customer: o.user,
   payment: o.payment && {
@@ -207,4 +210,5 @@ const toAdminOrder = (o: AdminRow, shiprocketEnabled: boolean): AdminOrder => ({
   refunds: o.refunds.map((r) => ({ id: r.id, amount: r.amount, status: r.status, reason: r.reason, reference: r.reference, createdAt: r.createdAt.toISOString() })),
   shipment: o.shipments[0] ? toAdminShipment(o.shipments[0]) : null,
   shiprocketEnabled,
+  returnPickupEnabled,
 });

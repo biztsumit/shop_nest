@@ -12,6 +12,7 @@ import {
   codUnavailableReason,
   computeTotals,
   type Order,
+  type Return,
   type OrderAddress,
   type OrderStatus,
   type OrderSummary,
@@ -31,12 +32,20 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 
+// A return with its items and its pickup (the active return shipment, journey newest first)
+export const RETURN_INCLUDE = {
+  items: { include: { orderItem: { select: { productName: true, options: true, position: true } } } },
+  shipments: { where: { cancelledAt: null }, include: { events: { orderBy: { at: 'desc' } } } },
+} satisfies Prisma.ReturnRequestInclude;
+type ReturnRow = Prisma.ReturnRequestGetPayload<{ include: typeof RETURN_INCLUDE }>;
+
 // An order with what every view of it shows: its items, its parcel (the active shipment, with
-// its journey newest first), and the credit notes of its refunds
+// its journey newest first), the credit notes of its refunds, and its returns
 export const ORDER_INCLUDE = {
   items: { orderBy: { position: 'asc' } },
-  shipments: { where: { cancelledAt: null }, include: { events: { orderBy: { at: 'desc' } } } },
+  shipments: { where: { cancelledAt: null, returnId: null }, include: { events: { orderBy: { at: 'desc' } } } },
   creditNotes: { orderBy: { issuedAt: 'asc' }, select: { number: true, amount: true, issuedAt: true } },
+  returns: { orderBy: { createdAt: 'desc' }, include: RETURN_INCLUDE },
 } satisfies Prisma.OrderInclude;
 
 type OrderWithItems = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
@@ -239,7 +248,7 @@ export class OrdersService {
 
   // The shopper changed their mind: before paying online, or (cash on delivery) before it ships
   async cancel(userId: string, number: string): Promise<Order> {
-    const order = await this.prisma.order.findFirst({ where: { number, userId }, include: { shipments: { where: { cancelledAt: null }, select: { id: true } } } });
+    const order = await this.prisma.order.findFirst({ where: { number, userId }, include: { shipments: { where: { cancelledAt: null, returnId: null }, select: { id: true } } } });
     if (!order) throw new NotFoundException('No such order');
     // Already booked with a courier (being packed): the shop has to call that off first
     if (order.shipments.length > 0) {
@@ -346,6 +355,7 @@ export const toOrder = (o: OrderWithItems): Order => ({
   status: o.status,
   paymentMethod: o.paymentMethod,
   items: o.items.map((i) => ({
+    id: i.id,
     variantId: i.variantId,
     productSlug: i.productSlug,
     productName: i.productName,
@@ -372,6 +382,25 @@ export const toOrder = (o: OrderWithItems): Order => ({
   returnedAt: iso(o.returnedAt),
   shipment: o.shipments[0] ? toShipment(o.shipments[0]) : null,
   creditNotes: o.creditNotes.map((n) => ({ number: n.number, amount: n.amount, issuedAt: n.issuedAt.toISOString() })),
+  returns: o.returns.map(toReturn),
+});
+
+export const toReturn = (r: ReturnRow): Return => ({
+  number: r.number,
+  status: r.status,
+  reason: r.reason,
+  note: r.note,
+  items: [...r.items]
+    .sort((a, b) => a.orderItem.position - b.orderItem.position)
+    .map((i) => ({ orderItemId: i.orderItemId, productName: i.orderItem.productName, options: i.orderItem.options as Record<string, string>, quantity: i.quantity, amount: i.amount })),
+  refundAmount: r.refundAmount,
+  rejectionReason: r.rejectionReason,
+  pickup: r.shipments[0] ? toShipment(r.shipments[0]) : null,
+  createdAt: r.createdAt.toISOString(),
+  approvedAt: iso(r.approvedAt),
+  receivedAt: iso(r.receivedAt),
+  refundedAt: iso(r.refundedAt),
+  closedAt: iso(r.closedAt),
 });
 
 // A parcel as the shopper sees it

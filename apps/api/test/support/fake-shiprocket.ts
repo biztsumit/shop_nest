@@ -76,6 +76,16 @@ export const startFakeShiprocket = (): Promise<Server> => {
         orders.set(orderId, { shipmentId, cancelled: false });
         return send(res, 200, { order_id: orderId, shipment_id: shipmentId, status: 'NEW', status_code: 1, awb_code: '', courier_name: '' });
       }
+      if (req.method === 'POST' && path === '/v1/external/orders/create/return') {
+        const items = body.order_items as unknown[] | undefined;
+        if (!items?.length || !/^\d{6}$/.test(String(body.pickup_pincode)) || !/^\d{6}$/.test(String(body.shipping_pincode))) {
+          return send(res, 422, { message: 'Oops! Invalid Data.', status_code: 422 });
+        }
+        const orderId = next++;
+        const shipmentId = next++;
+        orders.set(orderId, { shipmentId, cancelled: false });
+        return send(res, 200, { order_id: orderId, shipment_id: shipmentId, status: 'RETURN PENDING', status_code: 21 });
+      }
       if (req.method === 'POST' && path === '/v1/external/courier/assign/awb') {
         const awb = `7799${String(body.shipment_id).padStart(8, '0')}`;
         return send(res, 200, { awb_assign_status: 1, response: { data: { awb_code: awb, courier_name: 'Delhivery Surface', courier_company_id: 12, shipment_id: body.shipment_id } } });

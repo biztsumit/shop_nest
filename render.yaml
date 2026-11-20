@@ -82,6 +82,19 @@ services:
         sync: false
       - key: SHIPROCKET_WEBHOOK_TOKEN
         generateValue: true
+      # Where return pickups take the parcel (optional: all six, or none)
+      - key: RETURN_TO_NAME
+        sync: false
+      - key: RETURN_TO_ADDRESS
+        sync: false
+      - key: RETURN_TO_CITY
+        sync: false
+      - key: RETURN_TO_STATE
+        sync: false
+      - key: RETURN_TO_PINCODE
+        sync: false
+      - key: RETURN_TO_PHONE
+        sync: false
       # Observability: the metrics token is generated; Sentry is optional (leave empty = off)
       - key: METRICS_TOKEN
         generateValue: true

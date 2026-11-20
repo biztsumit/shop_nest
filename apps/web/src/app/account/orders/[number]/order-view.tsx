@@ -18,6 +18,7 @@ import { api, ApiRequestError, errorMessage } from "@/lib/client-api";
 import { formatDateTime, formatOptions } from "@/lib/format";
 import { downloadFile } from "@/lib/download";
 import { payOrder } from "@/lib/pay-order";
+import { OrderReturns } from "./returns";
 
 // The order, or "missing" if there's no such order of this shopper's
 const fetchOrder = async (number: string): Promise<Order | "missing"> => {
@@ -190,6 +191,7 @@ export function OrderView({ number }: { number: string }) {
           )}
         </div>
       </div>
+      <OrderReturns order={order} onChange={setOrder} />
     </div>
   );
 }

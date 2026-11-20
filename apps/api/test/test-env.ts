@@ -51,6 +51,13 @@ export const loadTestEnv = (): Record<string, string> => {
     SHIPROCKET_PASSWORD: FAKE_SHIPROCKET_PASSWORD,
     SHIPROCKET_WEBHOOK_TOKEN: FAKE_SHIPROCKET_WEBHOOK_TOKEN,
     SHIPROCKET_API_URL: `http://127.0.0.1:${FAKE_SHIPROCKET_PORT}`,
+    // Where return pickups take the parcel
+    RETURN_TO_NAME: 'Shop Nest Returns',
+    RETURN_TO_ADDRESS: 'Unit 4, Peenya Industrial Area',
+    RETURN_TO_CITY: 'Bengaluru',
+    RETURN_TO_STATE: 'Karnataka',
+    RETURN_TO_PINCODE: '560058',
+    RETURN_TO_PHONE: '9876500000',
   };
 };
 

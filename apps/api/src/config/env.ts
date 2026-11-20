@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidGstin } from '@shop/shared';
+import { INDIAN_STATES, isValidGstin } from '@shop/shared';
 
 // "KEY=" (an empty line in .env) means "not set"
 const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
@@ -99,6 +99,14 @@ const envSchema = z
     SHIPROCKET_WEBHOOK_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16, 'must be at least 16 characters').optional()),
     // Only changed by tests, which point it at a fake Shiprocket server
     SHIPROCKET_API_URL: z.url().default('https://apiv2.shiprocket.in'),
+    // Where RETURN pickups take the parcel (your shop or warehouse). All six, or none: without
+    // them, return pickups are arranged by hand (the admin marks the parcel received).
+    RETURN_TO_NAME: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(100).optional()),
+    RETURN_TO_ADDRESS: z.preprocess(emptyToUndefined, z.string().trim().min(5).max(200).optional()),
+    RETURN_TO_CITY: z.preprocess(emptyToUndefined, z.string().trim().min(2).max(60).optional()),
+    RETURN_TO_STATE: z.preprocess(emptyToUndefined, z.enum(INDIAN_STATES).optional()),
+    RETURN_TO_PINCODE: z.preprocess(emptyToUndefined, z.string().regex(/^[1-9]\d{5}$/, 'must be a 6-digit PIN code').optional()),
+    RETURN_TO_PHONE: z.preprocess(emptyToUndefined, z.string().regex(/^[6-9]\d{9}$/, 'must be a 10-digit mobile number').optional()),
 
     // ---------- Observability ----------
     // GET /api/metrics (Prometheus) answers only with "Authorization: Bearer <this>". Not set:
@@ -125,6 +133,10 @@ const envSchema = z
       ctx.addIssue({ code: 'custom', path: ['SHIPROCKET_PASSWORD'], message: 'SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD go together: set both or neither' });
     }
     const seller = [env.SHOP_LEGAL_NAME, env.SHOP_GSTIN, env.SHOP_ADDRESS].filter(Boolean).length;
+    const returnTo = [env.RETURN_TO_NAME, env.RETURN_TO_ADDRESS, env.RETURN_TO_CITY, env.RETURN_TO_STATE, env.RETURN_TO_PINCODE, env.RETURN_TO_PHONE].filter(Boolean).length;
+    if (returnTo !== 0 && returnTo !== 6) {
+      ctx.addIssue({ code: 'custom', path: ['RETURN_TO_ADDRESS'], message: 'RETURN_TO_NAME, _ADDRESS, _CITY, _STATE, _PINCODE and _PHONE go together: set all six or none' });
+    }
     if (env.CREDIT_NOTE_PREFIX === env.INVOICE_PREFIX) {
       ctx.addIssue({ code: 'custom', path: ['CREDIT_NOTE_PREFIX'], message: 'must differ from INVOICE_PREFIX: credit notes are numbered in a series of their own' });
     }

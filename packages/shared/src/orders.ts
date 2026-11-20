@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { addressSchema } from "./address.js";
 import { creditNoteSummarySchema } from "./credit-notes.js";
+import { returnSchema } from "./returns.js";
 import { shipmentSchema } from "./shipping.js";
 
 // ---------- Prices at checkout ----------
@@ -105,6 +106,7 @@ export const orderStatusSchema = z.enum([
 export const orderAddressSchema = addressSchema.omit({ id: true, isDefault: true });
 
 export const orderItemSchema = z.object({
+  id: z.uuid(),                     // which item, e.g. in a return request
   variantId: z.uuid().nullable(),   // null if the variant has since been deleted
   productSlug: z.string(),
   productName: z.string(),
@@ -135,6 +137,8 @@ export const orderSchema = totalsSchema.extend({
   shipment: shipmentSchema.nullable(),
   // Money given back on an invoiced order: one credit note per refund, oldest first
   creditNotes: z.array(creditNoteSummarySchema),
+  // Items sent back (or asked to be), newest first
+  returns: z.array(returnSchema),
 });
 
 // One row in "My orders"

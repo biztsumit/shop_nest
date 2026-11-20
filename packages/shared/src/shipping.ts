@@ -75,6 +75,13 @@ const PHASES: Record<string, ShipmentPhase> = {
   DELIVERED: "delivered",
   "RTO DELIVERED": "returned",
   CANCELED: "cancelled",
+  // Return pickups (the courier collects from the shopper and brings it to the shop):
+  // "delivered" here means delivered TO THE SHOP
+  "RETURN PICKED UP": "moving",
+  "RETURN IN TRANSIT": "moving",
+  "RETURN OUT FOR DELIVERY": "moving",
+  "RETURN DELIVERED": "delivered",
+  "RETURN CANCELED": "cancelled",
 };
 
 // Shiprocket's numeric shipment status ids, used when a name isn't one we know

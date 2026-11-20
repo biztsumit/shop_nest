@@ -106,7 +106,8 @@ Environment variables:
   `RAZORPAY_KEY_SECRET` (and `RAZORPAY_WEBHOOK_SECRET` after step 7), and optionally
   `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, and the
   Shiprocket settings (`SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD`, `SHIPROCKET_PICKUP_LOCATION`,
-  `SHIPROCKET_WEBHOOK_TOKEN`)
+  `SHIPROCKET_WEBHOOK_TOKEN`), and for return pickups the address returns go to (`RETURN_TO_NAME`,
+  `RETURN_TO_ADDRESS`, `RETURN_TO_CITY`, `RETURN_TO_STATE`, `RETURN_TO_PINCODE`, `RETURN_TO_PHONE`)
 - **shop-nest-web**: `PORT`=`4100`, `API_URL` (the API's address, e.g.
   `https://shop-nest-api.onrender.com`). It's used while BUILDING: after changing it, redeploy.
 
