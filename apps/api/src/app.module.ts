@@ -24,6 +24,7 @@ import { ReturnsModule } from './returns/returns.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
+import { StoreCreditModule } from './store-credit/store-credit.module.js';
 import { StockAlertsModule } from './stock-alerts/stock-alerts.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -53,6 +54,7 @@ import { WishlistModule } from './wishlist/wishlist.module.js';
     MetricsModule,
     AuditModule,
     InvoicesModule,
+    StoreCreditModule,
     JobsModule,
     EmailModule,
     HealthModule,

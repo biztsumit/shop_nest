@@ -141,34 +141,38 @@ enum Role {
 }
 
 model User {
-  id                String             @id @default(uuid(7)) @db.Uuid
+  id                 String             @id @default(uuid(7)) @db.Uuid
   // Always stored lower-case (a CHECK constraint makes sure): "Riya@Mail.com" and
   // "riya@mail.com" are the same person, so they can't make two accounts
-  email             String             @unique @db.VarChar(254)
-  name              String             @db.VarChar(100)
+  email              String             @unique @db.VarChar(254)
+  name               String             @db.VarChar(100)
   // An Argon2id hash ("$argon2id$v=19$m=19456,t=2,p=1$..."), never the password itself.
   // It never leaves the API: responses map users to a public shape without it.
-  passwordHash      String             @map("password_hash") @db.VarChar(255)
-  role              Role               @default(CUSTOMER)
+  passwordHash       String             @map("password_hash") @db.VarChar(255)
+  role               Role               @default(CUSTOMER)
   // When they clicked the link in the verification email (null = not verified yet)
-  emailVerifiedAt   DateTime?          @map("email_verified_at") @db.Timestamptz(3)
+  emailVerifiedAt    DateTime?          @map("email_verified_at") @db.Timestamptz(3)
   // "You left something in your cart" emails: on unless turned off (account page, or the
   // one-click link in each reminder). cart_reminded_at = when the last one was sent: one
   // reminder per abandoned cart, re-armed by any later change to the cart.
-  cartReminders     Boolean            @default(true) @map("cart_reminders")
-  cartRemindedAt    DateTime?          @map("cart_reminded_at") @db.Timestamptz(3)
-  emailTokens       EmailToken[]
-  refreshTokens     RefreshToken[]
-  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
-  cartItems         CartItem[]
-  addresses         Address[]
-  orders            Order[]
-  couponRedemptions CouponRedemption[]
-  wishlistItems     WishlistItem[]
-  reviews           Review[]
-  auditEvents       AuditEvent[]
-  stockAlerts       StockAlert[]
+  cartReminders      Boolean            @default(true) @map("cart_reminders")
+  cartRemindedAt     DateTime?          @map("cart_reminded_at") @db.Timestamptz(3)
+  // Paise the shop owes them, to spend at checkout (CHECK users_store_credit_not_negative).
+  // Changed only together with a line in store_credit_entries, which says why.
+  storeCredit        Int                @default(0) @map("store_credit")
+  storeCreditEntries StoreCreditEntry[]
+  emailTokens        EmailToken[]
+  refreshTokens      RefreshToken[]
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  cartItems          CartItem[]
+  addresses          Address[]
+  orders             Order[]
+  couponRedemptions  CouponRedemption[]
+  wishlistItems      WishlistItem[]
+  reviews            Review[]
+  auditEvents        AuditEvent[]
+  stockAlerts        StockAlert[]
 
   @@map("users")
 }
@@ -287,45 +291,50 @@ enum PaymentMethod {
 // An order is a RECORD of what happened: names, prices and the address are COPIED in, so
 // later changes to the catalog or the address book never rewrite history.
 model Order {
-  id               String            @id @default(uuid(7)) @db.Uuid
+  id                 String             @id @default(uuid(7)) @db.Uuid
   // "SN000123", from a database SEQUENCE (a counter that never hands out the same number
   // twice, even to two orders placed at the same instant). Shown to shoppers instead of the id.
-  number           String            @unique @default(dbgenerated("('SN'::text || lpad((nextval('order_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  number             String             @unique @default(dbgenerated("('SN'::text || lpad((nextval('order_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
   // Orders are never deleted with a user: they're the shop's accounting records
-  userId           String            @map("user_id") @db.Uuid
-  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  status           OrderStatus       @default(PENDING_PAYMENT)
+  userId             String             @map("user_id") @db.Uuid
+  user               User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status             OrderStatus        @default(PENDING_PAYMENT)
   // From the Idempotency-Key header: the same key twice = the same order (see OrdersService)
-  idempotencyKey   String            @map("idempotency_key") @db.VarChar(100)
+  idempotencyKey     String             @map("idempotency_key") @db.VarChar(100)
   // A fingerprint of the request that used the key: the key can't be reused for a different one
-  requestHash      String            @map("request_hash") @db.Char(64)
-  shippingAddress  Json              @map("shipping_address")
-  paymentMethod    PaymentMethod     @default(ONLINE) @map("payment_method")
+  requestHash        String             @map("request_hash") @db.Char(64)
+  shippingAddress    Json               @map("shipping_address")
+  paymentMethod      PaymentMethod      @default(ONLINE) @map("payment_method")
   // Paise. total = subtotal - discount + shipping_fee + cod_fee (CHECK orders_total_adds_up);
   // cod_fee is 0 unless paid on delivery (CHECK orders_cod_fee_only_for_cod)
-  subtotal         Int
-  discount         Int               @default(0)
-  shippingFee      Int               @map("shipping_fee")
-  codFee           Int               @default(0) @map("cod_fee")
-  total            Int
-  couponCode       String?           @map("coupon_code") @db.VarChar(30)
+  subtotal           Int
+  discount           Int                @default(0)
+  shippingFee        Int                @map("shipping_fee")
+  codFee             Int                @default(0) @map("cod_fee")
+  total              Int
+  couponCode         String?            @map("coupon_code") @db.VarChar(30)
+  // Paise of the total paid with store credit (online orders only); the rest is paid online.
+  // Taken from the shopper's store credit when the order is placed, given back if it expires
+  // or is cancelled unpaid.
+  storeCreditUsed    Int                @default(0) @map("store_credit_used")
   // Pay before this, or the order expires and its stock goes back on sale
-  expiresAt        DateTime?         @map("expires_at") @db.Timestamptz(3)
-  paidAt           DateTime?         @map("paid_at") @db.Timestamptz(3)
-  shippedAt        DateTime?         @map("shipped_at") @db.Timestamptz(3)
-  deliveredAt      DateTime?         @map("delivered_at") @db.Timestamptz(3)
-  cancelledAt      DateTime?         @map("cancelled_at") @db.Timestamptz(3)
-  returnedAt       DateTime?         @map("returned_at") @db.Timestamptz(3)
-  items            OrderItem[]
-  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
-  couponRedemption CouponRedemption?
-  payment          Payment?
-  refunds          Refund[]
-  invoice          Invoice?
-  creditNotes      CreditNote[]
-  shipments        Shipment[]
-  returns          ReturnRequest[]
+  expiresAt          DateTime?          @map("expires_at") @db.Timestamptz(3)
+  paidAt             DateTime?          @map("paid_at") @db.Timestamptz(3)
+  shippedAt          DateTime?          @map("shipped_at") @db.Timestamptz(3)
+  deliveredAt        DateTime?          @map("delivered_at") @db.Timestamptz(3)
+  cancelledAt        DateTime?          @map("cancelled_at") @db.Timestamptz(3)
+  returnedAt         DateTime?          @map("returned_at") @db.Timestamptz(3)
+  items              OrderItem[]
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  couponRedemption   CouponRedemption?
+  payment            Payment?
+  refunds            Refund[]
+  invoice            Invoice?
+  creditNotes        CreditNote[]
+  shipments          Shipment[]
+  returns            ReturnRequest[]
+  storeCreditEntries StoreCreditEntry[]
 
   @@unique([userId, idempotencyKey])
   // "My orders", newest first
@@ -497,28 +506,70 @@ enum RefundStatus {
 //   cash on delivery: paid back by the shop outside the site, e.g. by UPI or bank transfer, and
 //   only RECORDED here (payment_id null, reference = the UPI/bank reference; PROCESSED at once)
 model Refund {
-  id               String         @id @default(uuid(7)) @db.Uuid
-  orderId          String         @map("order_id") @db.Uuid
-  order            Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  paymentId        String?        @map("payment_id") @db.Uuid
-  payment          Payment?       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  providerRefundId String?        @unique @map("provider_refund_id") @db.VarChar(64) // "rfnd_..."
-  reference        String?        @db.VarChar(100) // cash on delivery: how it was paid back
+  id               String            @id @default(uuid(7)) @db.Uuid
+  orderId          String            @map("order_id") @db.Uuid
+  order            Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId        String?           @map("payment_id") @db.Uuid
+  payment          Payment?          @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  providerRefundId String?           @unique @map("provider_refund_id") @db.VarChar(64) // "rfnd_..."
+  reference        String?           @db.VarChar(100) // cash on delivery: how it was paid back
   amount           Int // paise
-  status           RefundStatus   @default(PENDING)
-  reason           String         @db.VarChar(200)
+  // The part of `amount` that goes to the shopper's store credit (the rest goes back the way
+  // it was paid). All of it = a store credit refund: no payment, no reference.
+  storeCredit      Int               @default(0) @map("store_credit")
+  status           RefundStatus      @default(PENDING)
+  reason           String            @db.VarChar(200)
   // Which admin did it (null = the shop itself, e.g. a payment that arrived too late)
-  createdById      String?        @map("created_by_id") @db.Uuid
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdById      String?           @map("created_by_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Issued once the money is on its way back, if the order has a GST invoice
   creditNote       CreditNote?
   // The return it paid for, if any
   returnRequest    ReturnRequest?
+  // Its store credit part, once it's processed
+  storeCreditEntry StoreCreditEntry?
 
   @@index([orderId])
   @@index([paymentId])
   @@map("refunds")
+}
+
+enum RefundTo {
+  ORIGINAL // back the way it was paid
+  STORE_CREDIT
+
+  @@map("refund_to")
+}
+
+enum StoreCreditKind {
+  REFUND
+  ORDER_PAYMENT // spent on an order
+  ORDER_RELEASED // given back: that order expired or was cancelled unpaid
+
+  @@map("store_credit_kind")
+}
+
+// Every change to a shopper's store credit, and why. Append-only (a trigger): mistakes are put
+// right with a new line, never by editing an old one.
+model StoreCreditEntry {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  userId       String          @map("user_id") @db.Uuid
+  user         User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  amount       Int // paise: + added, − spent (never 0)
+  balanceAfter Int             @map("balance_after")
+  kind         StoreCreditKind
+  orderId      String?         @map("order_id") @db.Uuid
+  order        Order?          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  // A refund credits its store credit part once (the unique index)
+  refundId     String?         @unique @map("refund_id") @db.Uuid
+  refund       Refund?         @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  // "My store credit", newest first
+  @@index([userId, id(sort: Desc)])
+  @@index([orderId])
+  @@map("store_credit_entries")
 }
 
 // Every webhook event Razorpay sent, by its event id. Razorpay may deliver the same event more
@@ -676,6 +727,8 @@ model ReturnRequest {
   reason          ReturnReason
   note            String       @default("") @db.VarChar(500)
   refundAmount    Int          @map("refund_amount") // paise: the items' amounts added up
+  // Where the shopper asked the refund to go
+  refundTo        RefundTo     @default(ORIGINAL) @map("refund_to")
   rejectionReason String?      @map("rejection_reason") @db.VarChar(300)
   // Set while the refund is being made (a claim, so two clicks can't refund twice)
   refundingAt     DateTime?    @map("refunding_at") @db.Timestamptz(3)

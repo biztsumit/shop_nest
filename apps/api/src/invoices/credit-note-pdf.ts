@@ -2,6 +2,14 @@ import type { CreditNote } from '@shop/shared';
 import PDFDocument from 'pdfkit';
 import { date, INK, LINE, money, MUTED } from './invoice-pdf.js';
 
+// Where the money went: back the way it was paid, to store credit, or some of each
+const refundedHow = (note: CreditNote): string => {
+  const original = note.paymentMethod === 'COD' ? `By the shop${note.refundReference ? `, ref. ${note.refundReference}` : ''}` : 'To the original payment';
+  if (note.refundStoreCredit === 0) return original;
+  if (note.refundStoreCredit >= note.totals.total) return 'To store credit';
+  return `${original}; Rs. ${money(note.refundStoreCredit)} to store credit`;
+};
+
 // Draws an issued credit note as an A4 PDF, laid out like the invoice it corrects. Pure: the
 // same credit note always gives the same page. Lines the refund didn't touch are left out.
 export const renderCreditNotePdf = (note: CreditNote): Promise<Buffer> =>
@@ -30,7 +38,7 @@ export const renderCreditNotePdf = (note: CreditNote): Promise<Buffer> =>
       ['Against invoice', `${note.invoice.number} of ${date(note.invoice.issuedAt)}`],
       ['Order', note.orderNumber],
       ['Place of supply', `${note.buyer.state} (${note.buyer.stateCode})`],
-      ['Refunded', note.paymentMethod === 'COD' ? `By the shop${note.refundReference ? `, ref. ${note.refundReference}` : ''}` : 'To the original payment'],
+      ['Refunded', refundedHow(note)],
     ];
     let y = 64;
     for (const [label, value] of details) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { formatPrice, orderSchema, RETURN_REASONS, RETURN_WINDOW_DAYS, returnableUntil, returnAmounts, type Order, type Return, type ReturnReason } from "@shop/shared";
+import { formatPrice, orderSchema, RETURN_REASONS, RETURN_WINDOW_DAYS, returnableUntil, returnAmounts, type Order, type RefundTo, type Return, type ReturnReason } from "@shop/shared";
 import { Undo2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ReturnItems, ReturnStatusBadge } from "@/components/return-status";
@@ -102,6 +102,7 @@ function ReturnForm({ order, left, earlier, onCancel, onDone }: {
   const toast = useToast();
   const [chosen, setChosen] = useState<Record<string, number>>({});
   const [reason, setReason] = useState<ReturnReason | "">("");
+  const [refundTo, setRefundTo] = useState<RefundTo>("ORIGINAL");
   const [busy, setBusy] = useState(false);
   const returnable = order.items.filter((i) => left(i.id, i.quantity) > 0);
   const requested = Object.entries(chosen).map(([orderItemId, quantity]) => ({ orderItemId, quantity }));
@@ -113,7 +114,7 @@ function ReturnForm({ order, left, earlier, onCancel, onDone }: {
     const note = String(new FormData(e.currentTarget).get("note") ?? "");
     setBusy(true);
     try {
-      onDone(orderSchema.parse(await api(`/orders/${order.number}/returns`, { method: "POST", body: { items: requested, reason, note } })));
+      onDone(orderSchema.parse(await api(`/orders/${order.number}/returns`, { method: "POST", body: { items: requested, reason, note, refundTo } })));
       toast.show("Return requested. We've emailed you what happens next.");
     } catch (err) {
       toast.show(errorMessage(err), "error");
@@ -160,8 +161,19 @@ function ReturnForm({ order, left, earlier, onCancel, onDone }: {
         {Object.entries(RETURN_REASONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </SelectField>
       <TextareaField label={reason === "OTHER" ? "Tell us what's wrong" : "Anything to add? (optional)"} name="note" maxLength={500} rows={2} required={reason === "OTHER"} />
+      <fieldset className="flex flex-col gap-2 text-sm">
+        <legend className="mb-1 font-medium">Where should the refund go?</legend>
+        <label className="flex items-start gap-2">
+          <input type="radio" name="refundTo" checked={refundTo === "ORIGINAL"} onChange={() => setRefundTo("ORIGINAL")} className="mt-1 accent-brand" />
+          <span>{order.paymentMethod === "COD" ? "Paid back to me (UPI or bank transfer)" : "Back to how I paid"} <span className="text-muted">· usually 5–7 working days</span></span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="radio" name="refundTo" checked={refundTo === "STORE_CREDIT"} onChange={() => setRefundTo("STORE_CREDIT")} className="mt-1 accent-brand" />
+          <span>Store credit <span className="text-muted">· instantly, to spend on your next order</span></span>
+        </label>
+      </fieldset>
       <p className="text-sm">
-        {requested.length > 0 ? <>We&apos;ll refund <strong>{formatPrice(refund)}</strong> once the items are back with us. </> : null}
+        {requested.length > 0 ? <>We&apos;ll refund <strong>{formatPrice(refund)}</strong>{refundTo === "STORE_CREDIT" && " to your store credit"} once the items are back with us. </> : null}
         <span className="text-muted">Delivery charges aren&apos;t refunded. Please keep the items unused, with tags on.</span>
       </p>
       <div className="flex gap-2">

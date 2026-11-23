@@ -11,6 +11,7 @@ import {
   type Shipment,
   codUnavailableReason,
   computeTotals,
+  STORE_CREDIT_NOT_WITH_COD,
   type Order,
   type Return,
   type OrderAddress,
@@ -25,12 +26,14 @@ import { createHash } from 'node:crypto';
 import { ValidationFailedException } from '../common/validation.js';
 import type { Env } from '../config/env.js';
 import { EmailQueue } from '../email/email-queue.js';
-import { codOrderConfirmedMessage } from '../email/templates.js';
+import { codOrderConfirmedMessage, orderConfirmedMessage } from '../email/templates.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { CartService } from '../cart/cart.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { DeliveryService } from '../delivery/delivery.service.js';
+import { InvoicesService } from '../invoices/invoices.service.js';
+import { StoreCreditService } from '../store-credit/store-credit.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 
 // A return with its items and its pickup (the active return shipment, journey newest first)
@@ -64,15 +67,28 @@ export class OrdersService {
     private readonly metrics: MetricsService,
     private readonly emails: EmailQueue,
     private readonly delivery: DeliveryService,
+    private readonly storeCredit: StoreCreditService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   // What checkout would cost right now (the cart's buyable lines, a coupon, delivery, and the
-  // cash-on-delivery fee if chosen), and whether this shopper may pay on delivery at all
-  async quote(userId: string, couponCode: string | null, paymentMethod: PaymentMethod = 'ONLINE'): Promise<QuoteResult> {
+  // cash-on-delivery fee if chosen), whether this shopper may pay on delivery at all, and what
+  // their store credit would pay
+  async quote(userId: string, couponCode: string | null, paymentMethod: PaymentMethod = 'ONLINE', useStoreCredit = false): Promise<QuoteResult> {
     const cart = await this.cart.get(userId);
     const discount = couponCode ? (await this.coupons.check(this.prisma, userId, couponCode, cart.subtotal)).discount : 0;
     const reason = codUnavailableReason(computeTotals(cart.subtotal, discount, 'COD').total, await this.emailVerified(userId));
-    return { ...computeTotals(cart.subtotal, discount, paymentMethod), couponCode, paymentMethod, cod: { available: reason === null, reason } };
+    const totals = computeTotals(cart.subtotal, discount, paymentMethod);
+    const { storeCredit: balance } = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { storeCredit: true } });
+    const applied = useStoreCredit && paymentMethod === 'ONLINE' ? Math.min(balance, totals.total) : 0;
+    return {
+      ...totals,
+      couponCode,
+      paymentMethod,
+      cod: { available: reason === null, reason },
+      storeCredit: { balance, applied },
+      amountDue: totals.total - applied,
+    };
   }
 
   // PLACING AN ORDER. Everything below happens in ONE database transaction: either all of it
@@ -83,12 +99,17 @@ export class OrdersService {
   async place(userId: string, input: PlaceOrder, idempotencyKey: string): Promise<{ order: Order; replayed: boolean }> {
     // (The payment method joins the fingerprint only for COD, so online orders' fingerprints stay
     // exactly as they were before COD existed)
+    // (Likewise store credit, only when it's used)
     const requestHash = sha256(JSON.stringify([
       input.addressId, input.couponCode, input.expectedTotal ?? null, ...(input.paymentMethod === 'COD' ? ['COD'] : []),
+      ...(input.useStoreCredit ? ['STORE_CREDIT'] : []),
     ]));
 
     const earlier = await this.findByKey(userId, idempotencyKey);
     if (earlier) return { order: replay(earlier, requestHash), replayed: true };
+    if (input.useStoreCredit && input.paymentMethod === 'COD') {
+      throw new ValidationFailedException([{ path: 'useStoreCredit', message: STORE_CREDIT_NOT_WITH_COD }]);
+    }
 
     // Cash on delivery only where a courier can collect cash. Asked here, before the
     // transaction (it's a call to Shiprocket). If the couriers can't be asked right now, the
@@ -106,8 +127,8 @@ export class OrdersService {
       this.metrics.ordersPlaced.inc();
       const placed = toOrder(order);
       // An online order is confirmed by email once PAID (PaymentsService); a COD order is
-      // confirmed now: there's no payment to wait for
-      if (order.paymentMethod === 'COD') await this.confirmCod(userId, placed);
+      // confirmed now: there's no payment to wait for. Nor for one paid entirely with store credit.
+      if (order.paymentMethod === 'COD' || order.status === 'PAID') await this.confirm(userId, placed);
       return { order: placed, replayed: false };
     } catch (err) {
       // The same key arrived twice at the same moment: the second request waited at the order
@@ -215,14 +236,24 @@ export class OrdersService {
     // Only the lines that were ordered: something added in another tab meanwhile stays
     await tx.cartItem.deleteMany({ where: { userId, id: { in: lines.map((l) => l.id) } } });
 
+    // Store credit pays what it can (see StoreCreditService.spendUpTo); online payment the rest
+    const storeCreditUsed = input.useStoreCredit ? await this.storeCredit.spendUpTo(tx, userId, totals.total, order.id) : 0;
+
     // Online: unpaid orders hold their stock for a while, then expire. COD: confirmed at once,
-    // nothing to wait for (it's paid when delivered)
+    // nothing to wait for (it's paid when delivered). All paid with store credit: paid now, and
+    // invoiced in the same transaction, like an order paid online.
+    if (storeCreditUsed === totals.total) {
+      const now = new Date();
+      await tx.order.update({ where: { id: order.id }, data: { ...totals, couponCode: input.couponCode, storeCreditUsed, status: 'PAID', paidAt: now } });
+      await this.invoices.issue(tx, order.id, now);
+      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE });
+    }
     const minutes = this.config.get('ORDER_PAYMENT_MINUTES', { infer: true });
     return tx.order.update({
       where: { id: order.id },
       data: cod
         ? { ...totals, couponCode: input.couponCode, paymentMethod: 'COD', status: 'CONFIRMED' }
-        : { ...totals, couponCode: input.couponCode, expiresAt: new Date(Date.now() + minutes * 60_000) },
+        : { ...totals, couponCode: input.couponCode, storeCreditUsed, expiresAt: new Date(Date.now() + minutes * 60_000) },
       include: ORDER_INCLUDE,
     });
   }
@@ -232,12 +263,15 @@ export class OrdersService {
     return user?.emailVerifiedAt != null;
   }
 
-  private async confirmCod(userId: string, order: Order): Promise<void> {
+  // The confirmation email for an order that needs no payment step: cash on delivery, or paid
+  // entirely with store credit
+  private async confirm(userId: string, order: Order): Promise<void> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, name: true } });
     const link = `${this.config.get('WEB_ORIGIN', { infer: true })}/account/orders/${order.number}`;
+    const message = order.paymentMethod === 'COD' ? codOrderConfirmedMessage(user.email, user.name, order, link) : orderConfirmedMessage(user.email, user.name, order, link);
     // The order stands even if the email can't be queued: the shopper sees it on screen
-    await this.emails.enqueue(codOrderConfirmedMessage(user.email, user.name, order, link))
-      .catch((err: unknown) => this.logger.error({ err, orderId: order.id }, 'Could not queue the COD confirmation email'));
+    await this.emails.enqueue(message)
+      .catch((err: unknown) => this.logger.error({ err, orderId: order.id }, 'Could not queue the order confirmation email'));
   }
 
   // "My orders", newest first (ids are UUID v7: time-ordered)
@@ -289,7 +323,8 @@ export class OrdersService {
     return expired;
   }
 
-  // Moves an order to CANCELLED, EXPIRED or RETURNED (a cash-on-delivery parcel sent back) and puts its stock (and coupon use) back.
+  // Moves an order to CANCELLED, EXPIRED or RETURNED (a cash-on-delivery parcel sent back) and puts its stock (and coupon use,
+  // and any store credit spent on it) back.
   // The status change is a CLAIM: "only if it's still in one of `from`". If a payment arrives
   // at the same moment as the expiry job, exactly one of them wins; the stock is never
   // returned for an order that got paid, nor returned twice.
@@ -302,6 +337,8 @@ export class OrdersService {
       if (claimed.count === 0) return false;
       await this.restock(db, orderId);
       await this.coupons.release(db, orderId);
+      const order = await db.order.findUniqueOrThrow({ where: { id: orderId }, select: { userId: true, storeCreditUsed: true } });
+      await this.storeCredit.add(db, order.userId, order.storeCreditUsed, 'ORDER_RELEASED', { orderId });
       return true;
     };
     return tx ? run(tx) : this.prisma.$transaction(run);
@@ -385,6 +422,7 @@ export const toOrder = (o: OrderWithItems): Order => ({
   codFee: o.codFee,
   total: o.total,
   couponCode: o.couponCode,
+  storeCreditUsed: o.storeCreditUsed,
   createdAt: o.createdAt.toISOString(),
   expiresAt: o.status === 'PENDING_PAYMENT' ? iso(o.expiresAt) : null,
   paidAt: iso(o.paidAt),
@@ -406,6 +444,7 @@ export const toReturn = (r: ReturnRow): Return => ({
     .sort((a, b) => a.orderItem.position - b.orderItem.position)
     .map((i) => ({ orderItemId: i.orderItemId, productName: i.orderItem.productName, options: i.orderItem.options as Record<string, string>, quantity: i.quantity, amount: i.amount })),
   refundAmount: r.refundAmount,
+  refundTo: r.refundTo,
   rejectionReason: r.rejectionReason,
   pickup: r.shipments[0] ? toShipment(r.shipments[0]) : null,
   createdAt: r.createdAt.toISOString(),

@@ -72,12 +72,16 @@ export const placeOrderSchema = z.object({
   // The total the shopper saw. If prices changed since, the order is refused (409) instead of
   // charging a different amount than the one on their screen.
   expectedTotal: z.number().int().min(0).optional(),
+  // Pay what it can with the shopper's store credit (online payment only); the rest is paid
+  // online. If it covers everything, the order is paid at once.
+  useStoreCredit: z.boolean().default(false),
 });
 
 // POST /api/orders/quote: what checkout would cost right now
 export const quoteSchema = z.object({
   couponCode: couponCodeSchema.nullable().default(null),
   paymentMethod: paymentMethodSchema.default("ONLINE"),
+  useStoreCredit: z.boolean().default(false),
 });
 
 export const quoteResultSchema = totalsSchema.extend({
@@ -85,7 +89,16 @@ export const quoteResultSchema = totalsSchema.extend({
   paymentMethod: paymentMethodSchema,
   // Whether this shopper may pay on delivery for this cart, and if not, why
   cod: z.object({ available: z.boolean(), reason: z.string().nullable() }),
+  // The shopper's store credit, and how much of it this order would use (none with cash on
+  // delivery, or unless asked)
+  storeCredit: z.object({ balance: z.number().int(), applied: z.number().int() }),
+  // What's left to pay: total − store credit applied
+  amountDue: z.number().int(),
 });
+
+// Store credit pays for orders paid online, not cash on delivery (the courier collects the
+// whole amount)
+export const STORE_CREDIT_NOT_WITH_COD = "Store credit can't be used with cash on delivery. Please pay online.";
 
 // ---------- Orders ----------
 
@@ -126,6 +139,8 @@ export const orderSchema = totalsSchema.extend({
   items: z.array(orderItemSchema),
   shippingAddress: orderAddressSchema,
   couponCode: z.string().nullable(),
+  // Paise of the total paid with store credit; the rest (total − this) is paid online
+  storeCreditUsed: z.number().int(),
   createdAt: z.string(),
   expiresAt: z.string().nullable(), // pay before this, or the order expires
   paidAt: z.string().nullable(),

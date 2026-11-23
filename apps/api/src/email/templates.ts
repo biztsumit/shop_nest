@@ -137,10 +137,16 @@ export const orderReturnedMessage = (to: string, name: string, order: OrderForEm
 
 // `reference`: set for a cash-on-delivery order, which the shop paid back itself (UPI, bank
 // transfer). null = an online refund, on its way back through Razorpay.
-export const orderRefundedMessage = (to: string, name: string, order: OrderForEmail, amount: number, reason: string, reference: string | null = null): EmailMessage => {
-  const how = reference
-    ? `We've sent it to you directly (reference: ${reference}).`
-    : 'Refunds usually reach your account in 5–7 working days.';
+// `storeCredit`: the part of `amount` that went to their store credit
+export const orderRefundedMessage = (to: string, name: string, order: OrderForEmail, amount: number, reason: string, reference: string | null = null, storeCredit = 0): EmailMessage => {
+  const spend = 'ready to spend on your next order';
+  const how = storeCredit === amount
+    ? `It's in your store credit now, ${spend}.`
+    : storeCredit > 0
+      ? `${formatPrice(amount - storeCredit)} goes back to your original payment (usually 5–7 working days). The ${formatPrice(storeCredit)} you paid with store credit is back in your store credit, ${spend}.`
+      : reference
+        ? `We've sent it to you directly (reference: ${reference}).`
+        : 'Refunds usually reach your account in 5–7 working days.';
   return {
     to,
     subject: `Refund for order ${order.number}`,

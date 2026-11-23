@@ -97,7 +97,7 @@ export class ReturnsService {
     let created;
     try {
       created = await this.prisma.returnRequest.create({
-        data: { orderId: order.id, reason: input.reason, note: input.note, refundAmount, items: { create: amounts } },
+        data: { orderId: order.id, reason: input.reason, note: input.note, refundAmount, refundTo: input.refundTo, items: { create: amounts } },
         include: RETURN_DETAILS,
       });
     } catch (err) {
@@ -280,7 +280,8 @@ export class ReturnsService {
     try {
       refund = await this.refunds.refund(
         ret.order.number,
-        { amount: ret.refundAmount, reason: `Return ${ret.number}: ${RETURN_REASONS[ret.reason]}`, restock: false, reference: input.reference },
+        // Where the shopper asked it to go (a cash-on-delivery order refunded to store credit needs no reference)
+        { amount: ret.refundAmount, reason: `Return ${ret.number}: ${RETURN_REASONS[ret.reason]}`, restock: false, to: ret.refundTo, reference: ret.refundTo === 'STORE_CREDIT' ? undefined : input.reference },
         actorId,
       );
     } catch (err) {

@@ -53,13 +53,18 @@ function ReturnRow({ order, ret, onChange }: { order: AdminOrder; ret: Return; o
     if (!confirm(`Mark return ${ret.number} as back with you? Its items go back on sale.`)) return;
     void send("receive", undefined, "Received; the items are back on sale");
   };
+  // Where the customer asked the refund to go: store credit needs no reference
+  const toCredit = ret.refundTo === "STORE_CREDIT";
+  const needsReference = cod && !toCredit;
   const refund = (e: FormEvent<HTMLFormElement>) => {
     const f = fields(e);
-    const question = cod
-      ? `Record that you paid ${formatPrice(ret.refundAmount)} back (reference ${f.reference})? The customer is emailed, and it can't be undone.`
-      : `Refund ${formatPrice(ret.refundAmount)} to the customer? This sends real money back and can't be undone.`;
+    const question = toCredit
+      ? `Add ${formatPrice(ret.refundAmount)} to the customer's store credit, as they asked? It can't be undone.`
+      : cod
+        ? `Record that you paid ${formatPrice(ret.refundAmount)} back (reference ${f.reference})? The customer is emailed, and it can't be undone.`
+        : `Refund ${formatPrice(ret.refundAmount)} to the customer? This sends real money back and can't be undone.`;
     if (!confirm(question)) return;
-    void send("refund", cod ? { reference: f.reference } : undefined, cod ? "Refund recorded" : "Refunded");
+    void send("refund", needsReference ? { reference: f.reference } : undefined, toCredit ? "Added to their store credit" : cod ? "Refund recorded" : "Refunded");
   };
 
   return (
@@ -108,8 +113,8 @@ function ReturnRow({ order, ret, onChange }: { order: AdminOrder; ret: Return; o
 
       {ret.status === "RECEIVED" && (
         <form onSubmit={refund} className="flex flex-wrap items-end gap-2 border-t border-line pt-3">
-          {cod && <TextField label="How you paid it back" name="reference" required minLength={3} maxLength={100} placeholder="UPI ref 412345678901" className="min-w-64 flex-1" />}
-          <Button type="submit" size="sm" variant="danger" loading={busy === "refund"}>{cod ? "Record refund of" : "Refund"} {formatPrice(ret.refundAmount)}</Button>
+          {needsReference && <TextField label="How you paid it back" name="reference" required minLength={3} maxLength={100} placeholder="UPI ref 412345678901" className="min-w-64 flex-1" />}
+          <Button type="submit" size="sm" variant="danger" loading={busy === "refund"}>{toCredit ? "Give store credit of" : cod ? "Record refund of" : "Refund"} {formatPrice(ret.refundAmount)}</Button>
         </form>
       )}
     </section>

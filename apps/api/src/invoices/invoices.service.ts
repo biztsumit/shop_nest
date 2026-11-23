@@ -118,7 +118,7 @@ export class InvoicesService {
   async issueCreditNote(db: Db, refundId: string, at: Date): Promise<void> {
     const refund = await db.refund.findUniqueOrThrow({
       where: { id: refundId },
-      select: { orderId: true, amount: true, status: true, reason: true, reference: true, creditNote: { select: { id: true } } },
+      select: { orderId: true, amount: true, storeCredit: true, status: true, reason: true, reference: true, creditNote: { select: { id: true } } },
     });
     if (refund.status !== 'PROCESSED' || refund.creditNote) return;
 
@@ -153,6 +153,7 @@ export class InvoicesService {
       orderNumber: invoice.orderNumber,
       paymentMethod: invoice.paymentMethod,
       refundReference: refund.reference,
+      refundStoreCredit: refund.storeCredit,
       seller: invoice.seller,
       buyer: invoice.buyer,
       interState: invoice.interState,

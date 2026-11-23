@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { allocate } from "./invoices.js";
 import { shipmentSchema } from "./shipping.js";
+import { refundToSchema } from "./store-credit.js";
 
 // RETURNS. A shopper sends items back from a delivered order, within RETURN_WINDOW_DAYS of
 // delivery, and gets back what they paid for them. The steps:
@@ -47,6 +48,8 @@ export const createReturnSchema = z.object({
   reason: returnReasonSchema,
   // What happened, in the shopper's words (required for "something else")
   note: z.string().trim().max(500).default(""),
+  // Where the refund goes: back the way it was paid, or to store credit (at once)
+  refundTo: refundToSchema.default("ORIGINAL"),
 }).refine((r) => r.reason !== "OTHER" || r.note.length > 0, { path: ["note"], message: "tell us what's wrong" });
 export type CreateReturn = z.input<typeof createReturnSchema>;
 
@@ -75,6 +78,7 @@ export const returnSchema = z.object({
   note: z.string(),
   items: z.array(returnItemSchema),
   refundAmount: z.number().int(),    // paise: the items' amounts added up
+  refundTo: refundToSchema,
   rejectionReason: z.string().nullable(),
   // The courier coming to collect it (null until booked, and for returns handled by hand)
   pickup: shipmentSchema.nullable(),

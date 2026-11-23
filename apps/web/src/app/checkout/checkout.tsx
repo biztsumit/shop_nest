@@ -1,7 +1,7 @@
 "use client";
 
-import { addressSchema, COD_FEE, formatPrice, orderSchema, quoteResultSchema, type Address, type PaymentMethod, type QuoteResult } from "@shop/shared";
-import { Banknote, Check, CreditCard, ImageOff, Lock, Plus, ShoppingBag, Tag } from "lucide-react";
+import { addressSchema, COD_FEE, formatPrice, orderSchema, quoteResultSchema, STORE_CREDIT_NOT_WITH_COD, type Address, type PaymentMethod, type QuoteResult } from "@shop/shared";
+import { Banknote, Check, CreditCard, ImageOff, Lock, Plus, ShoppingBag, Tag, Wallet } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,6 +32,9 @@ export function Checkout() {
   const [adding, setAdding] = useState(false);
   const [coupon, setCoupon] = useState<string | null>(null);
   const [method, setMethod] = useState<PaymentMethod>("ONLINE");
+  // Spend store credit first (if they have any): unticked, they pay it all online
+  const [useCredit, setUseCredit] = useState(true);
+  const useStoreCredit = useCredit && method === "ONLINE";
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,14 +52,15 @@ export function Checkout() {
   }, []);
 
   const loadQuote = useCallback(async (code: string | null) => {
-    setQuote(quoteResultSchema.parse(await api("/orders/quote", { method: "POST", body: { couponCode: code, paymentMethod: method } })));
-  }, [method]);
+    setQuote(quoteResultSchema.parse(await api("/orders/quote", { method: "POST", body: { couponCode: code, paymentMethod: method, useStoreCredit } })));
+  }, [method, useStoreCredit]);
 
-  // The price summary follows the cart, the coupon and the payment method (COD adds a fee)
+  // The price summary follows the cart, the coupon, the payment method (COD adds a fee) and
+  // store credit
   useEffect(() => {
     if (!cart?.canCheckout) return;
     let cancelled = false;
-    api("/orders/quote", { method: "POST", body: { couponCode: coupon, paymentMethod: method } })
+    api("/orders/quote", { method: "POST", body: { couponCode: coupon, paymentMethod: method, useStoreCredit } })
       .then((body) => {
         if (cancelled) return;
         const next = quoteResultSchema.parse(body);
@@ -68,7 +72,7 @@ export function Checkout() {
     return () => {
       cancelled = true;
     };
-  }, [cart, coupon, method]);
+  }, [cart, coupon, method, useStoreCredit]);
 
   // When it would arrive at the chosen address, and whether a courier can collect cash there
   const pincode = addresses?.find((a) => a.id === addressId)?.pincode ?? null;
@@ -89,16 +93,23 @@ export function Checkout() {
     if (!address || !quote) return;
     setPlacing(true);
     setError(null);
-    const attempt = `${address.id}|${quote.couponCode ?? ""}|${quote.paymentMethod}|${quote.total}`;
+    const withCredit = quote.storeCredit.applied > 0;
+    const attempt = `${address.id}|${quote.couponCode ?? ""}|${quote.paymentMethod}|${quote.total}|${withCredit}`;
     if (!keys.current.has(attempt)) keys.current.set(attempt, crypto.randomUUID());
     let number: string;
     try {
       const order = orderSchema.parse(await api("/orders", {
         method: "POST",
         headers: { "Idempotency-Key": keys.current.get(attempt)! },
-        body: { addressId: address.id, couponCode: quote.couponCode, paymentMethod: quote.paymentMethod, expectedTotal: quote.total },
+        body: { addressId: address.id, couponCode: quote.couponCode, paymentMethod: quote.paymentMethod, expectedTotal: quote.total, useStoreCredit: withCredit },
       }));
       number = order.number;
+      // Store credit paid for all of it: it's paid already
+      if (order.status === "PAID") {
+        void reload();
+        router.push(`/account/orders/${number}?paid=1`);
+        return;
+      }
     } catch (err) {
       setPlacing(false);
       setError(errorMessage(err));
@@ -244,13 +255,31 @@ export function Checkout() {
                   text={quote.cod.reason ?? (noCourierCash ? `Couriers can't collect cash at PIN code ${pincode}. Please pay online.` : "Pay the courier in cash when your order arrives.")}
                 />
               </div>
+              {quote.storeCredit.balance > 0 && (
+                <label className={cn("flex gap-3 rounded-xl border border-line p-4", method === "COD" ? "cursor-not-allowed opacity-60" : "cursor-pointer")}>
+                  <input type="checkbox" checked={useStoreCredit} disabled={method === "COD"} onChange={(e) => setUseCredit(e.target.checked)} className="mt-1 accent-brand" />
+                  <Wallet className="mt-0.5 size-5 shrink-0 text-muted" aria-hidden />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-medium">Use my store credit ({formatPrice(quote.storeCredit.balance)})</span>
+                    <span className="text-sm text-muted">
+                      {method === "COD"
+                        ? STORE_CREDIT_NOT_WITH_COD
+                        : quote.amountDue === 0 && useStoreCredit
+                          ? "It covers the whole order: nothing to pay now."
+                          : "Spent first; you pay the rest online."}
+                    </span>
+                  </span>
+                </label>
+              )}
               {error && <p role="alert" className="text-sm text-danger">{error}</p>}
               <div className="flex gap-3">
                 <Button variant="ghost" disabled={placing} onClick={() => setStep(1)}>Back</Button>
                 <Button size="lg" loading={placing} onClick={place}>
                   {quote.paymentMethod === "COD"
                     ? <>Place order · pay {formatPrice(quote.total)} on delivery</>
-                    : <>{!placing && <Lock className="size-4" aria-hidden />} Place order and pay {formatPrice(quote.total)}</>}
+                    : quote.amountDue === 0
+                      ? <>Place order · paid with store credit</>
+                      : <>{!placing && <Lock className="size-4" aria-hidden />} Place order and pay {formatPrice(quote.amountDue)}</>}
                 </Button>
               </div>
             </Card>
@@ -268,6 +297,12 @@ export function Checkout() {
               <span className="font-semibold">Total</span>
               <span className="text-xl font-semibold tabular-nums">{quote ? formatPrice(quote.total) : "…"}</span>
             </div>
+            {quote && quote.storeCredit.applied > 0 && (
+              <>
+                <Row label="Store credit" value={`−${formatPrice(quote.storeCredit.applied)}`} tone="text-success" />
+                <Row label="To pay now" value={formatPrice(quote.amountDue)} />
+              </>
+            )}
             <p className="text-xs text-muted">Prices include GST.</p>
           </Card>
         </aside>

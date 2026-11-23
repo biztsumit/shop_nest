@@ -32,7 +32,7 @@ export function ReturnItems({ ret }: { ret: Return }) {
         ))}
       </ul>
       <div className="flex justify-between border-t border-line pt-2 font-medium">
-        <span>Refund</span>
+        <span>Refund{ret.refundTo === "STORE_CREDIT" && <span className="font-normal text-muted"> to store credit</span>}</span>
         <span className="tabular-nums">{formatPrice(ret.refundAmount)}</span>
       </div>
       <p className="text-muted">

@@ -9,6 +9,7 @@ import { ORDER_INCLUDE, OrdersService, toOrder } from '../orders/orders.service.
 import { InvoicesService } from '../invoices/invoices.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StoreCreditService } from '../store-credit/store-credit.service.js';
 import { RazorpayClient, type RazorpayPayment } from './razorpay.client.js';
 import { RefundsService } from './refunds.service.js';
 
@@ -36,6 +37,7 @@ export class PaymentsService {
     private readonly config: ConfigService<Env, true>,
     private readonly metrics: MetricsService,
     private readonly invoices: InvoicesService,
+    private readonly storeCredit: StoreCreditService,
   ) {}
 
   // WEBHOOK: Razorpay tells us about payments itself, server to server. This is what records a
@@ -98,7 +100,7 @@ export class PaymentsService {
   }
 
   // Step 1: the shopper clicks "Pay". A Razorpay order is created once per order and reused for
-  // every attempt (a failed card, then UPI...).
+  // every attempt (a failed card, then UPI...). It's for what store credit didn't pay.
   async start(userId: string, number: string): Promise<StartPayment> {
     const order = await this.prisma.order.findFirst({ where: { number, userId }, include: { user: true, payment: true } });
     if (!order) throw new NotFoundException('No such order');
@@ -106,7 +108,7 @@ export class PaymentsService {
     if (order.status !== 'PENDING_PAYMENT') {
       throw new ConflictException(order.status === 'PAID' ? 'This order is already paid.' : "This order can't be paid any more.");
     }
-    const payment = order.payment ?? (await this.createPayment(order.id, order.number, order.total));
+    const payment = order.payment ?? (await this.createPayment(order.id, order.number, order.total - order.storeCreditUsed));
     const address = order.shippingAddress as { phone?: string };
     return {
       keyId: this.razorpay.keyId,
@@ -193,10 +195,18 @@ export class PaymentsService {
       }
 
       // Paid TOO LATE: the order expired (or was cancelled) meanwhile and its stock went back
-      // on sale. If it's all still there, take it again and honour the order; if not, the
-      // money goes back. (The expiry job and this payment can't both "win": both CLAIM the
-      // order's status, and the database lets only one of them change it.)
+      // on sale (and any store credit spent on it went back to the shopper). If it's all still
+      // there, take it again and honour the order; if not, the money goes back. (The expiry job
+      // and this payment can't both "win": both CLAIM the order's status, and the database lets
+      // only one of them change it.)
+      const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { userId: true, storeCreditUsed: true } });
+      // The shopper's row stays locked to the end of the transaction, so the credit checked
+      // here is still there when it's spent below
+      const [shopper] = await tx.$queryRaw<Array<{ store_credit: number }>>`
+        SELECT store_credit FROM users WHERE id = ${order.userId}::uuid FOR UPDATE`;
+      if (shopper!.store_credit < order.storeCreditUsed) return 'refund';
       if (await this.orders.retake(tx, payment.orderId)) {
+        if (order.storeCreditUsed > 0) await this.storeCredit.spend(tx, order.userId, order.storeCreditUsed, payment.orderId);
         await tx.order.update({ where: { id: payment.orderId }, data: { status: 'PAID', paidAt: now, cancelledAt: null } });
         await this.invoices.issue(tx, payment.orderId, now);
         return 'paid-late';
@@ -213,9 +223,10 @@ export class PaymentsService {
     if (outcome === 'refund') {
       // Through the normal refund path, so it's recorded like any other refund
       this.logger.warn({ orderId: order.id }, 'Payment arrived after the order expired and the stock is gone: refunding');
+      // Only what was paid online: store credit spent on the order went back when it expired
       await this.refunds.refund(
         order.number,
-        { reason: 'Payment arrived after the order expired; items sold out', restock: false },
+        { amount: payment.amount, reason: 'Payment arrived after the order expired; items sold out', restock: false, to: 'ORIGINAL' },
         null,
         'Your payment arrived after the order had expired, and the items have since sold out. Sorry!',
       );

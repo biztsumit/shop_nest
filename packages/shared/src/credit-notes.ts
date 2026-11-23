@@ -77,6 +77,9 @@ export const creditNoteSchema = z.object({
   paymentMethod: invoiceSchema.shape.paymentMethod,
   // Cash on delivery: how the shop paid the money back (a UPI or bank reference)
   refundReference: z.string().nullable(),
+  // Paise of the refund that went to the shopper's store credit (notes issued before store
+  // credit existed don't have it: 0)
+  refundStoreCredit: z.number().int().default(0),
   seller: invoiceSchema.shape.seller,
   buyer: invoiceSchema.shape.buyer,
   interState: z.boolean(),

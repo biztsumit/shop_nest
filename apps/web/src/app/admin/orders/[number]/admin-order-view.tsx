@@ -1,6 +1,6 @@
 "use client";
 
-import { adminOrderSchema, DEFAULT_PACKAGE, formatPrice, parseRupees, type AdminOrder } from "@shop/shared";
+import { adminOrderSchema, DEFAULT_PACKAGE, formatPrice, parseRupees, REFUND_TO_WORDS, refundToSchema, type AdminOrder, type RefundTo } from "@shop/shared";
 import { CheckCheck, FileDown, PackageCheck, Printer, Truck, Undo2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -98,6 +98,7 @@ export function AdminOrderView({ number }: { number: string }) {
               <div className="flex justify-between"><dt className="text-muted">Delivery</dt><dd className="tabular-nums">{formatPrice(order.shippingFee)}</dd></div>
               {order.codFee > 0 && <div className="flex justify-between"><dt className="text-muted">Cash on delivery fee</dt><dd className="tabular-nums">{formatPrice(order.codFee)}</dd></div>}
               <div className="flex justify-between font-semibold"><dt>{cod ? "To collect on delivery" : "Total"}</dt><dd className="tabular-nums">{formatPrice(order.total)}</dd></div>
+              {order.storeCreditUsed > 0 && <div className="flex justify-between"><dt className="text-muted">Paid with store credit</dt><dd className="tabular-nums">{formatPrice(order.storeCreditUsed)}</dd></div>}
             </dl>
           </Card>
           <AdminReturns order={order} onChange={setData} />
@@ -222,13 +223,20 @@ function Shipping({ order, onChange }: { order: AdminOrder; onChange: (order: Ad
 function Payment({ order, onRefunded }: { order: AdminOrder; onRefunded: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [to, setTo] = useState<RefundTo>("ORIGINAL");
   const payment = order.payment;
   // Cash on delivery: the shop pays the shopper back itself (UPI, bank transfer) and records it
   // here with a reference. Only once the cash was collected, i.e. the order was delivered.
   const cod = order.paymentMethod === "COD";
-  const codRefunded = order.refunds.filter((r) => r.status !== "FAILED").reduce((sum, r) => sum + r.amount, 0);
-  const refundable = cod ? order.total - codRefunded : payment ? payment.amount - payment.refundedAmount : 0;
-  const canRefund = refundable > 0 && (cod ? order.status === "DELIVERED" : payment !== null && ["CAPTURED", "PARTIALLY_REFUNDED"].includes(payment.status));
+  const refunded = order.refunds.filter((r) => r.status !== "FAILED").reduce((sum, r) => sum + r.amount, 0);
+  // What was paid: the cash collected, or the online payment plus any store credit spent (unless
+  // that went back already: an order that expired or was cancelled unpaid)
+  const credit = order.status === "EXPIRED" || order.status === "CANCELLED" ? 0 : order.storeCreditUsed;
+  const paidOnline = payment !== null && ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(payment.status) ? payment.amount : 0;
+  const paid = cod ? (order.status === "DELIVERED" || order.status === "REFUNDED" ? order.total : 0) : credit + paidOnline;
+  const refundable = paid - refunded;
+  const canRefund = refundable > 0;
+  const needsReference = cod && to === "ORIGINAL";
 
   const refund = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -239,17 +247,19 @@ function Payment({ order, onRefunded }: { order: AdminOrder; onRefunded: () => v
       return;
     }
     const label = formatPrice(amount ?? refundable);
-    const question = cod
-      ? `Record that you paid ${label} back to the customer (reference ${f.reference})? They're emailed, and it can't be undone.`
-      : `Refund ${label} to the customer? This sends real money back and can't be undone.`;
+    const question = to === "STORE_CREDIT"
+      ? `Add ${label} to the customer's store credit? They can spend it at once, and it can't be undone.`
+      : cod
+        ? `Record that you paid ${label} back to the customer (reference ${f.reference})? They're emailed, and it can't be undone.`
+        : `Refund ${label} to the customer? This sends real money back and can't be undone.`;
     if (!confirm(question)) return;
     setBusy(true);
     try {
       await api(`/admin/orders/${order.number}/refunds`, {
         method: "POST",
-        body: { ...(amount !== null && { amount }), reason: f.reason, restock: f.restock === "on", ...(cod && { reference: f.reference }) },
+        body: { ...(amount !== null && { amount }), reason: f.reason, restock: f.restock === "on", to, ...(needsReference && { reference: f.reference }) },
       });
-      toast.show(cod ? `Recorded a refund of ${label}` : `Refunded ${label}`);
+      toast.show(to === "STORE_CREDIT" ? `Added ${label} to their store credit` : cod ? `Recorded a refund of ${label}` : `Refunded ${label}`);
       onRefunded();
     } catch (err) {
       toast.show(errorMessage(err), "error");
@@ -264,25 +274,30 @@ function Payment({ order, onRefunded }: { order: AdminOrder; onRefunded: () => v
       {cod ? (
         <p className="text-sm text-muted">
           Cash on delivery: {order.paidAt
-            ? `${formatPrice(order.total)} collected on delivery${codRefunded > 0 ? `, ${formatPrice(codRefunded)} refunded` : ""}. To refund, pay the customer back yourself (UPI or bank transfer), then record it below.`
+            ? `${formatPrice(order.total)} collected on delivery${refunded > 0 ? `, ${formatPrice(refunded)} refunded` : ""}. To refund, pay the customer back yourself (UPI or bank transfer) and record it below, or give them store credit.`
             : order.status === "RETURNED" ? "the parcel came back unpaid, so there's nothing to refund."
             : `the courier collects ${formatPrice(order.total)}.`}
         </p>
       ) : !payment ? (
-        <p className="text-sm text-muted">No payment started.</p>
+        <p className="text-sm text-muted">{order.storeCreditUsed === order.total && order.storeCreditUsed > 0 ? `Paid entirely with store credit (${formatPrice(order.storeCreditUsed)}).` : "No payment started."}</p>
       ) : (
         <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
           <div><dt className="text-muted">Status</dt><dd><Badge tone={payment.status === "CAPTURED" ? "success" : "neutral"}>{payment.status.toLowerCase().replace("_", " ")}</Badge></dd></div>
           <div><dt className="text-muted">Method</dt><dd className="capitalize">{payment.method ?? "—"}</dd></div>
-          <div><dt className="text-muted">Paid</dt><dd className="tabular-nums">{formatPrice(payment.amount)}</dd></div>
-          <div><dt className="text-muted">Refunded</dt><dd className="tabular-nums">{formatPrice(payment.refundedAmount)}</dd></div>
+          <div><dt className="text-muted">Paid online</dt><dd className="tabular-nums">{formatPrice(payment.amount)}</dd></div>
+          <div><dt className="text-muted">Refunded online</dt><dd className="tabular-nums">{formatPrice(payment.refundedAmount)}</dd></div>
         </dl>
       )}
+      {payment && order.storeCreditUsed > 0 && <p className="text-sm text-muted">Plus {formatPrice(order.storeCreditUsed)} paid with store credit.</p>}
       {order.refunds.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">
           {order.refunds.map((r) => (
             <li key={r.id} className="flex justify-between gap-3 rounded-lg bg-subtle px-3 py-2">
-              <span>{formatPrice(r.amount)} · {r.reason}{r.reference && <span className="text-muted"> · ref {r.reference}</span>}</span>
+              <span>
+                {formatPrice(r.amount)} · {r.reason}
+                {r.reference && <span className="text-muted"> · ref {r.reference}</span>}
+                {r.storeCredit > 0 && <span className="text-muted"> · {r.storeCredit === r.amount ? "" : `${formatPrice(r.storeCredit)} `}to store credit</span>}
+              </span>
               <span className="text-muted">{r.status.toLowerCase()} · {formatDateTime(r.createdAt)}</span>
             </li>
           ))}
@@ -291,13 +306,23 @@ function Payment({ order, onRefunded }: { order: AdminOrder; onRefunded: () => v
       <CreditNotes notes={order.creditNotes} orderPath={`/admin/orders/${order.number}`} />
       {canRefund && (
         <form onSubmit={refund} className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+          <fieldset className="flex flex-col gap-2 text-sm sm:col-span-2">
+            <legend className="mb-1 font-medium">Refund to</legend>
+            {refundToSchema.options.map((option) => (
+              <label key={option} className="flex items-center gap-2">
+                <input type="radio" name="to" value={option} checked={to === option} onChange={() => setTo(option)} className="accent-brand" />
+                {option === "ORIGINAL" ? (cod ? "Paid back by you (UPI or bank transfer)" : REFUND_TO_WORDS.ORIGINAL) : "The customer's store credit (at once)"}
+              </label>
+            ))}
+            {to === "ORIGINAL" && credit > 0 && <span className="text-muted">What was paid with store credit goes back to store credit.</span>}
+          </fieldset>
           <TextField label="Amount (₹)" name="amount" inputMode="decimal" placeholder={`Everything left: ${formatPrice(refundable)}`} />
           <TextField label="Reason" name="reason" required placeholder="Damaged in transit" />
-          {cod && <TextField label="How you paid it back" name="reference" required maxLength={100} placeholder="UPI ref 412345678901" />}
+          {needsReference && <TextField label="How you paid it back" name="reference" required maxLength={100} placeholder="UPI ref 412345678901" />}
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input type="checkbox" name="restock" className="size-4 accent-brand" /> Put the items back on sale (full refunds only)
           </label>
-          <Button type="submit" variant="danger" className="w-fit" loading={busy}>{cod ? "Record refund" : "Refund"}</Button>
+          <Button type="submit" variant="danger" className="w-fit" loading={busy}>{to === "STORE_CREDIT" ? "Give store credit" : cod ? "Record refund" : "Refund"}</Button>
         </form>
       )}
     </Card>

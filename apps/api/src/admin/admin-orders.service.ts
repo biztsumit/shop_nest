@@ -207,7 +207,7 @@ const toAdminOrder = (o: AdminRow, shiprocketEnabled: boolean, returnPickupEnabl
     refundedAmount: o.payment.refundedAmount,
     providerPaymentId: o.payment.providerPaymentId,
   },
-  refunds: o.refunds.map((r) => ({ id: r.id, amount: r.amount, status: r.status, reason: r.reason, reference: r.reference, createdAt: r.createdAt.toISOString() })),
+  refunds: o.refunds.map((r) => ({ id: r.id, amount: r.amount, status: r.status, reason: r.reason, reference: r.reference, storeCredit: r.storeCredit, createdAt: r.createdAt.toISOString() })),
   shipment: o.shipments[0] ? toAdminShipment(o.shipments[0]) : null,
   shiprocketEnabled,
   returnPickupEnabled,

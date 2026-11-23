@@ -28,7 +28,7 @@ export class OrdersController {
   @Post('quote')
   @HttpCode(200)
   quote(@CurrentUser() user: AuthUser, @Body({ schema: quoteSchema }) body: Quote): Promise<QuoteResult> {
-    return this.orders.quote(user.id, body.couponCode, body.paymentMethod);
+    return this.orders.quote(user.id, body.couponCode, body.paymentMethod, body.useStoreCredit);
   }
 
   // POST /api/orders  { addressId, couponCode?, expectedTotal? }  + header Idempotency-Key

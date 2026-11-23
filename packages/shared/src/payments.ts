@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { refundToSchema } from "./store-credit.js";
 
 // POST /api/orders/:number/payment → what the browser needs to open Razorpay Checkout
 export const startPaymentSchema = z.object({
@@ -30,8 +31,10 @@ export const createRefundSchema = z.object({
   reason: z.string().trim().min(1, "is required").max(200),
   // Put the items back on sale (returned goods). Only with a full refund.
   restock: z.boolean().default(false),
-  // Cash-on-delivery orders only, and required for them: the shop pays these back itself (UPI,
-  // bank transfer) and records how, e.g. the UPI reference number
+  // Where it goes: back the way it was paid, or to the shopper's store credit (at once)
+  to: refundToSchema.default("ORIGINAL"),
+  // Cash-on-delivery orders refunded to the original payment only, and required for them: the
+  // shop pays these back itself (UPI, bank transfer) and records how, e.g. the UPI reference
   reference: z.string().trim().min(1, "is required").max(100).optional(),
 });
 
@@ -44,6 +47,8 @@ export const refundSchema = z.object({
   reason: z.string(),
   // Cash on delivery: how the shop paid it back. null = an online refund, through Razorpay
   reference: z.string().nullable(),
+  // Paise of `amount` that went to the shopper's store credit (the rest went back the way it was paid)
+  storeCredit: z.number().int(),
   createdAt: z.string(),
 });
 

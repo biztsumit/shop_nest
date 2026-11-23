@@ -45,6 +45,8 @@ describe('Orders (e2e)', () => {
       subtotal: 129700, discount: 0, shippingFee: 0, codFee: 0, total: 129700, couponCode: null, paymentMethod: 'ONLINE',
       // A new account's email isn't confirmed yet: no cash on delivery
       cod: { available: false, reason: 'Confirm your email address to pay on delivery.' },
+      storeCredit: { balance: 0, applied: 0 },
+      amountDue: 129700,
     });
 
     const res = await riya.place(undefined, { expectedTotal: 129700 }).expect(201);

@@ -156,6 +156,12 @@ export function OrderView({ number }: { number: string }) {
             <div className="flex justify-between"><dt className="text-muted">Delivery</dt><dd className="tabular-nums">{order.shippingFee === 0 ? "Free" : formatPrice(order.shippingFee)}</dd></div>
             {order.codFee > 0 && <div className="flex justify-between"><dt className="text-muted">Cash on delivery fee</dt><dd className="tabular-nums">{formatPrice(order.codFee)}</dd></div>}
             <div className="flex justify-between text-base font-semibold"><dt>{order.paymentMethod === "COD" && !order.paidAt ? "To pay on delivery" : "Total"}</dt><dd className="tabular-nums">{formatPrice(order.total)}</dd></div>
+            {order.storeCreditUsed > 0 && (
+              <>
+                <div className="flex justify-between"><dt className="text-muted">Paid with store credit</dt><dd className="tabular-nums">{formatPrice(order.storeCreditUsed)}</dd></div>
+                {order.storeCreditUsed < order.total && <div className="flex justify-between"><dt className="text-muted">{order.paidAt ? "Paid online" : "To pay online"}</dt><dd className="tabular-nums">{formatPrice(order.total - order.storeCreditUsed)}</dd></div>}
+              </>
+            )}
           </dl>
         </Card>
 
