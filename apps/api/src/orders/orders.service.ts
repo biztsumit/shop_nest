@@ -39,6 +39,7 @@ import { MetricsService } from '../metrics/metrics.service.js';
 // A return with its items and its pickup (the active return shipment, journey newest first)
 export const RETURN_INCLUDE = {
   items: { include: { orderItem: { select: { productName: true, options: true, position: true } } } },
+  replacementOrder: { select: { number: true } },
   shipments: { where: { cancelledAt: null }, include: { events: { orderBy: { at: 'desc' } } } },
 } satisfies Prisma.ReturnRequestInclude;
 type ReturnRow = Prisma.ReturnRequestGetPayload<{ include: typeof RETURN_INCLUDE }>;
@@ -50,6 +51,7 @@ export const ORDER_INCLUDE = {
   shipments: { where: { cancelledAt: null, returnId: null }, include: { events: { orderBy: { at: 'desc' } } } },
   creditNotes: { orderBy: { issuedAt: 'asc' }, select: { number: true, amount: true, issuedAt: true } },
   returns: { orderBy: { createdAt: 'desc' }, include: RETURN_INCLUDE },
+  replacementFor: { select: { number: true } },
 } satisfies Prisma.OrderInclude;
 
 type OrderWithItems = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
@@ -274,6 +276,62 @@ export class OrdersService {
       .catch((err: unknown) => this.logger.error({ err, orderId: order.id }, 'Could not queue the order confirmation email'));
   }
 
+  // AN EXCHANGE'S REPLACEMENT ORDER: the replacements, to the original order's address, paid
+  // entirely with the shopper's store credit (the return was just refunded there), with its own
+  // invoice. Their stock was set aside when the exchange was asked for, so none is taken here.
+  // Delivery is free. `key` (from the return) makes it once per exchange.
+  async placeReplacement(
+    tx: Prisma.TransactionClient,
+    input: { userId: string; shippingAddress: OrderAddress; key: string; lines: Array<{ variantId: string; quantity: number; unitPrice: number; options: Record<string, string> }> },
+  ): Promise<{ id: string; number: string }> {
+    const variants = await tx.productVariant.findMany({
+      where: { id: { in: input.lines.map((l) => l.variantId) } },
+      include: { product: { select: { slug: true, name: true, hsnCode: true, gstRate: true, images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], take: 1, select: { url: true } } } } },
+    });
+    const total = input.lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0);
+    const now = new Date();
+    const order = await tx.order.create({
+      data: {
+        userId: input.userId,
+        idempotencyKey: input.key,
+        requestHash: sha256(input.key),
+        shippingAddress: input.shippingAddress,
+        subtotal: total,
+        shippingFee: 0,
+        total,
+        storeCreditUsed: total,
+        status: 'PAID',
+        paidAt: now,
+      },
+    });
+    await tx.orderItem.createMany({
+      data: input.lines.map((line, position) => {
+        const variant = variants.find((v) => v.id === line.variantId);
+        if (!variant) throw new ConflictException('A replacement has been removed from the shop since the exchange was asked for. Refund it instead.');
+        return {
+          orderId: order.id,
+          variantId: variant.id,
+          productSlug: variant.product.slug,
+          productName: variant.product.name,
+          options: line.options,
+          sku: variant.sku,
+          imageUrl: variant.product.images[0]?.url ?? null,
+          unitPrice: line.unitPrice,
+          quantity: line.quantity,
+          lineTotal: line.unitPrice * line.quantity,
+          hsnCode: variant.product.hsnCode,
+          gstRate: variant.product.gstRate,
+          position,
+        };
+      }),
+    });
+    if (!(await this.storeCredit.spend(tx, input.userId, total, order.id))) {
+      throw new ConflictException("The customer's store credit doesn't cover the replacements any more.");
+    }
+    await this.invoices.issue(tx, order.id, now);
+    return { id: order.id, number: order.number };
+  }
+
   // "My orders", newest first (ids are UUID v7: time-ordered)
   async list(userId: string, limit: number, cursor?: string): Promise<Page<OrderSummary>> {
     const rows = await this.prisma.order.findMany({
@@ -433,6 +491,7 @@ export const toOrder = (o: OrderWithItems): Order => ({
   shipment: o.shipments[0] ? toShipment(o.shipments[0]) : null,
   creditNotes: o.creditNotes.map((n) => ({ number: n.number, amount: n.amount, issuedAt: n.issuedAt.toISOString() })),
   returns: o.returns.map(toReturn),
+  exchangeFor: o.replacementFor?.number ?? null,
 });
 
 export const toReturn = (r: ReturnRow): Return => ({
@@ -442,9 +501,20 @@ export const toReturn = (r: ReturnRow): Return => ({
   note: r.note,
   items: [...r.items]
     .sort((a, b) => a.orderItem.position - b.orderItem.position)
-    .map((i) => ({ orderItemId: i.orderItemId, productName: i.orderItem.productName, options: i.orderItem.options as Record<string, string>, quantity: i.quantity, amount: i.amount })),
+    .map((i) => ({
+      orderItemId: i.orderItemId,
+      productName: i.orderItem.productName,
+      options: i.orderItem.options as Record<string, string>,
+      quantity: i.quantity,
+      amount: i.amount,
+      replacement: i.replacementUnitPrice === null
+        ? null
+        : { variantId: i.replacementVariantId, options: i.replacementOptions as Record<string, string>, unitPrice: i.replacementUnitPrice },
+    })),
   refundAmount: r.refundAmount,
   refundTo: r.refundTo,
+  resolution: r.resolution,
+  replacementOrderNumber: r.replacementOrder?.number ?? null,
   rejectionReason: r.rejectionReason,
   pickup: r.shipments[0] ? toShipment(r.shipments[0]) : null,
   createdAt: r.createdAt.toISOString(),

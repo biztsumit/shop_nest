@@ -53,8 +53,9 @@ export class RefundsService {
     return order.refunds.map(toRefund);
   }
 
-  // `actorId`: the admin, or null when the shop refunds by itself (a payment that came too late)
-  async refund(number: string, input: CreateRefund, actorId: string | null, emailReason?: string): Promise<Refund> {
+  // `actorId`: the admin, or null when the shop refunds by itself (a payment that came too late).
+  // `silent`: no refund email (an exchange tells the shopper itself)
+  async refund(number: string, input: CreateRefund, actorId: string | null, emailReason?: string, silent = false): Promise<Refund> {
     const order = await this.prisma.order.findUnique({ where: { number }, include: { payment: true, user: { select: { email: true, name: true } } } });
     if (!order) throw new NotFoundException('No such order');
     const to: RefundTo = input.to ?? 'ORIGINAL';
@@ -64,7 +65,7 @@ export class RefundsService {
         message: order.paymentMethod === 'COD' ? "isn't needed for a refund to store credit" : 'is only for cash-on-delivery orders (this one is refunded through Razorpay)',
       }]);
     }
-    if (order.paymentMethod === 'COD') return this.recordCashRefund(order, input, to, actorId);
+    if (order.paymentMethod === 'COD') return this.recordCashRefund(order, input, to, actorId, silent);
 
     const payment = order.payment?.providerPaymentId && PAID_PAYMENT.includes(order.payment.status) ? order.payment : null;
     if (!(REFUNDABLE_ORDER as readonly string[]).includes(order.status) || (!payment && creditStillIn(order) === 0)) {
@@ -126,7 +127,7 @@ export class RefundsService {
 
     this.logger.log({ orderId: order.id, refundId: saved.id, amount: saved.amount, storeCredit: saved.storeCredit, actorId }, 'Refund made');
     const view = toOrder(await this.prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE }));
-    await this.emails.enqueue(orderRefundedMessage(order.user.email, order.user.name, view, saved.amount, emailReason ?? '', null, saved.storeCredit));
+    if (!silent) await this.emails.enqueue(orderRefundedMessage(order.user.email, order.user.name, view, saved.amount, emailReason ?? '', null, saved.storeCredit));
     return toRefund(saved);
   }
 
@@ -135,7 +136,7 @@ export class RefundsService {
   // to store credit. Either way it's done (PROCESSED) at once. Same rules as an online refund:
   // never more than was paid in total, restock only with a full refund. The ORDER row is locked
   // while the refunds so far are added up, so two admins can't both record the "last" refund.
-  private async recordCashRefund(order: OrderRow, input: CreateRefund, to: RefundTo, actorId: string | null): Promise<Refund> {
+  private async recordCashRefund(order: OrderRow, input: CreateRefund, to: RefundTo, actorId: string | null, silent: boolean): Promise<Refund> {
     const reference = input.reference;
     if (to === 'ORIGINAL' && !reference) {
       throw new ValidationFailedException([{ path: 'reference', message: 'is required for a cash-on-delivery order: how you paid it back, e.g. the UPI reference' }]);
@@ -166,7 +167,7 @@ export class RefundsService {
 
     this.logger.log({ orderId: order.id, refundId: saved.id, amount: saved.amount, storeCredit: saved.storeCredit, actorId }, 'Cash-on-delivery refund recorded');
     const view = toOrder(await this.prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE }));
-    await this.emails.enqueue(orderRefundedMessage(order.user.email, order.user.name, view, saved.amount, input.reason, saved.reference, saved.storeCredit));
+    if (!silent) await this.emails.enqueue(orderRefundedMessage(order.user.email, order.user.name, view, saved.amount, input.reason, saved.reference, saved.storeCredit));
     return toRefund(saved);
   }
 

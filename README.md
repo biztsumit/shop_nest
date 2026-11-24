@@ -66,7 +66,8 @@ Prisma migrations to it before starting.
 through it like a shopper and an admin would (`apps/web/browser-tests/`): buying with online
 payment and with cash on delivery, closing the payment window, an admin booking the parcel,
 the courier's updates, a refund with its credit note, a return from request to refund,
-delivery estimates by PIN code, and a refund to store credit spent on the next order. It uses its own database (`shop_nest_browser_test`, created next to
+delivery estimates by PIN code, a refund to store credit spent on the next order, and a size
+exchange. It uses its own database (`shop_nest_browser_test`, created next to
 `shop_nest_test` the first time), API (port 4200) and web app (4300), so your dev servers keep
 running. Razorpay and Shiprocket are the same fakes the API tests use: Razorpay's payment
 window is replaced in the browser, and its "payments" are signed like real ones.

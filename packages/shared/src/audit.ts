@@ -24,6 +24,7 @@ export const AUDIT_ACTIONS = [
   "return.reject",
   "return.pickup",
   "return.receive",
+  "return.exchange",
   "coupon.create",
   "coupon.update",
   "review.hide",

@@ -104,6 +104,7 @@ export function OrderView({ number }: { number: string }) {
           <OrderStatusBadge status={order.status} />
         </div>
         <p className="text-sm text-muted">Placed {formatDateTime(order.createdAt)}</p>
+        {order.exchangeFor && <p className="text-sm">The replacement for your exchange {order.exchangeFor}, paid with its refund. Delivery is free.</p>}
       </div>
 
       {params.get("paid") === "1" && order.status === "PAID" && (

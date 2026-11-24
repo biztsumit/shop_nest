@@ -2,6 +2,7 @@
 
 import { adminOrderSchema, DEFAULT_PACKAGE, formatPrice, type AdminOrder, type Return } from "@shop/shared";
 import { Check, PackageCheck, Truck, X } from "lucide-react";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { ReturnItems, ReturnStatusBadge } from "@/components/return-status";
 import { ShipmentTracking } from "@/components/shipment-tracking";
@@ -56,8 +57,14 @@ function ReturnRow({ order, ret, onChange }: { order: AdminOrder; ret: Return; o
   // Where the customer asked the refund to go: store credit needs no reference
   const toCredit = ret.refundTo === "STORE_CREDIT";
   const needsReference = cod && !toCredit;
+  const exchange = ret.resolution === "EXCHANGE";
   const refund = (e: FormEvent<HTMLFormElement>) => {
     const f = fields(e);
+    if (exchange) {
+      if (!confirm(`Send the replacement? Return ${ret.number} is refunded to the customer's store credit (${formatPrice(ret.refundAmount)}, with a credit note), and a replacement order paid with it is placed for you to ship.`)) return;
+      void send("refund", undefined, "Replacement order placed: ship it like any order");
+      return;
+    }
     const question = toCredit
       ? `Add ${formatPrice(ret.refundAmount)} to the customer's store credit, as they asked? It can't be undone.`
       : cod
@@ -70,11 +77,12 @@ function ReturnRow({ order, ret, onChange }: { order: AdminOrder; ret: Return; o
   return (
     <section aria-label={`Return ${ret.number}`} className="flex flex-col gap-3 rounded-lg border border-line p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium">Return {ret.number} <span className="font-normal text-muted">· asked {formatDateTime(ret.createdAt)}</span></span>
+        <span className="text-sm font-medium">{exchange ? "Exchange" : "Return"} {ret.number} <span className="font-normal text-muted">· asked {formatDateTime(ret.createdAt)}</span></span>
         <ReturnStatusBadge status={ret.status} />
       </div>
       <ReturnItems ret={ret} />
       {ret.rejectionReason && <p className="text-sm"><strong>Rejected:</strong> {ret.rejectionReason}</p>}
+      {ret.replacementOrderNumber && <Link href={`/admin/orders/${ret.replacementOrderNumber}`} className="w-fit text-sm font-medium text-brand-text hover:underline">Replacement order {ret.replacementOrderNumber}</Link>}
       {ret.pickup?.awb && <ShipmentTracking shipment={ret.pickup} limit={3} />}
 
       {ret.status === "REQUESTED" && (
@@ -114,7 +122,7 @@ function ReturnRow({ order, ret, onChange }: { order: AdminOrder; ret: Return; o
       {ret.status === "RECEIVED" && (
         <form onSubmit={refund} className="flex flex-wrap items-end gap-2 border-t border-line pt-3">
           {needsReference && <TextField label="How you paid it back" name="reference" required minLength={3} maxLength={100} placeholder="UPI ref 412345678901" className="min-w-64 flex-1" />}
-          <Button type="submit" size="sm" variant="danger" loading={busy === "refund"}>{toCredit ? "Give store credit of" : cod ? "Record refund of" : "Refund"} {formatPrice(ret.refundAmount)}</Button>
+          <Button type="submit" size="sm" variant="danger" loading={busy === "refund"}>{exchange ? "Send replacement" : <>{toCredit ? "Give store credit of" : cod ? "Record refund of" : "Refund"} {formatPrice(ret.refundAmount)}</>}</Button>
         </form>
       )}
     </section>

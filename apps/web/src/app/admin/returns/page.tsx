@@ -54,7 +54,7 @@ export default function AdminReturnsPage() {
                   <span className="block text-xs text-muted">Order {r.orderNumber} · {r.itemCount} {r.itemCount === 1 ? "item" : "items"}</span>
                 </td>
                 <td className="px-4 py-3">{r.customer.name}<span className="block text-xs text-muted">{r.customer.email}</span></td>
-                <td className="px-4 py-3">{RETURN_REASONS[r.reason]}</td>
+                <td className="px-4 py-3">{RETURN_REASONS[r.reason]}{r.resolution === "EXCHANGE" && <span className="block text-xs text-muted">Exchange</span>}</td>
                 <td className="px-4 py-3 text-muted">{formatDateTime(r.createdAt)}</td>
                 <td className="px-4 py-3"><ReturnStatusBadge status={r.status} /></td>
                 <td className="px-4 py-3 text-right font-medium tabular-nums">{formatPrice(r.refundAmount)}</td>

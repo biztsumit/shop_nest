@@ -154,6 +154,8 @@ export const orderSchema = totalsSchema.extend({
   creditNotes: z.array(creditNoteSummarySchema),
   // Items sent back (or asked to be), newest first
   returns: z.array(returnSchema),
+  // A replacement order: the exchange (return number) it sends replacements for
+  exchangeFor: z.string().nullable(),
 });
 
 // One row in "My orders"

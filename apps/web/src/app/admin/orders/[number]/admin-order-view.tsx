@@ -76,6 +76,7 @@ export function AdminOrderView({ number }: { number: string }) {
         )}
         {(order.status === "PENDING_PAYMENT" || order.status === "CONFIRMED") && <Button variant="danger" loading={busy === "cancel"} onClick={() => act("cancel", "Order cancelled")}><XCircle className="size-4" aria-hidden /> Cancel</Button>}
       </AdminHeader>
+      {order.exchangeFor && <p className="text-sm text-muted">The replacement for exchange {order.exchangeFor}, paid with its refund (in store credit). Pack and ship it like any order.</p>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         <div className="flex flex-col gap-6">

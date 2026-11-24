@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  exchangeDifference,
   formatPrice,
   OPEN_RETURN_STATUSES,
   RETURN_REASONS,
@@ -22,16 +23,16 @@ import { AuditService } from '../audit/audit.service.js';
 import { ValidationFailedException } from '../common/validation.js';
 import type { Env } from '../config/env.js';
 import { EmailQueue } from '../email/email-queue.js';
-import { returnApprovedMessage, returnPickupBookedMessage, returnRejectedMessage, returnRequestedMessage } from '../email/templates.js';
+import { exchangeSentMessage, orderRefundedMessage, returnApprovedMessage, returnPickupBookedMessage, returnRejectedMessage, returnRequestedMessage } from '../email/templates.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { OrdersService } from '../orders/orders.service.js';
+import { ORDER_INCLUDE, OrdersService, toOrder } from '../orders/orders.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ShiprocketClient, type ShiprocketReturnInput } from '../shipping/shiprocket.client.js';
 
 // A return with what the emails and the courier need
 const RETURN_DETAILS = {
-  order: { select: { id: true, number: true, shippingAddress: true, user: { select: { email: true, name: true } } } },
+  order: { select: { id: true, number: true, userId: true, shippingAddress: true, user: { select: { email: true, name: true } } } },
   items: { include: { orderItem: { select: { productName: true, options: true, position: true, variantId: true, sku: true, productSlug: true, hsnCode: true } } } },
   shipments: { where: { cancelledAt: null } },
 } satisfies Prisma.ReturnRequestInclude;
@@ -94,11 +95,63 @@ export class ReturnsService {
     const refundAmount = amounts.reduce((s, a) => s + a.amount, 0);
     if (refundAmount === 0) throw new UnprocessableEntityException('These items were free with the coupon, so there is nothing to refund.');
 
+    // An exchange: each replacement must be a size or colour of the same product, on sale, and
+    // cost no more than what was paid for the item it replaces (there's no payment step)
+    const exchange = input.resolution === 'EXCHANGE';
+    const replacements = new Map<string, { variantId: string; unitPrice: number; options: Record<string, string> }>();
+    if (exchange) {
+      const variants = await this.prisma.productVariant.findMany({
+        where: { id: { in: input.items.map((i) => i.replacementVariantId!) } },
+        include: { product: { select: { slug: true, status: true } } },
+      });
+      const wrong = input.items.flatMap((wanted, i) => {
+        const item = order.items.find((it) => it.id === wanted.orderItemId)!;
+        const variant = variants.find((v) => v.id === wanted.replacementVariantId);
+        const path = `items.${i}.replacementVariantId`;
+        if (!variant || variant.product.slug !== item.productSlug || variant.product.status !== 'ACTIVE') {
+          return [{ path, message: 'is not a size or colour of this product that is on sale' }];
+        }
+        const paid = amounts.find((a) => a.orderItemId === item.id)!.amount;
+        if (variant.price * wanted.quantity > paid) {
+          return [{ path, message: `costs more than you paid (${formatPrice(paid)}). Return it for store credit and order the other one instead.` }];
+        }
+        replacements.set(item.id, { variantId: variant.id, unitPrice: variant.price, options: variant.options as Record<string, string> });
+        return [];
+      });
+      if (wrong.length > 0) throw new ValidationFailedException(wrong);
+    }
+
     let created;
     try {
-      created = await this.prisma.returnRequest.create({
-        data: { orderId: order.id, reason: input.reason, note: input.note, refundAmount, refundTo: input.refundTo, items: { create: amounts } },
-        include: RETURN_DETAILS,
+      created = await this.prisma.$transaction(async (tx) => {
+        // The replacements' stock is set aside now, so they're there when the parcel is back. In a
+        // fixed order (by variant): two transactions can't wait on each other.
+        const wanted = input.items.filter((i) => replacements.has(i.orderItemId)).sort((a, b) => replacements.get(a.orderItemId)!.variantId.localeCompare(replacements.get(b.orderItemId)!.variantId));
+        for (const item of wanted) {
+          const taken = await tx.productVariant.updateMany({ where: { id: replacements.get(item.orderItemId)!.variantId, stock: { gte: item.quantity } }, data: { stock: { decrement: item.quantity } } });
+          if (taken.count === 0) {
+            const name = order.items.find((it) => it.id === item.orderItemId)!.productName;
+            throw new ConflictException(`${name} in the size or colour you chose has just sold out. Please choose another, or a refund.`);
+          }
+        }
+        return tx.returnRequest.create({
+          data: {
+            orderId: order.id,
+            reason: input.reason,
+            note: input.note,
+            refundAmount,
+            // An exchange is refunded to store credit, which pays for the replacements
+            refundTo: exchange ? 'STORE_CREDIT' : input.refundTo,
+            resolution: input.resolution,
+            items: {
+              create: amounts.map((a) => {
+                const r = replacements.get(a.orderItemId);
+                return { ...a, ...(r && { replacementVariantId: r.variantId, replacementUnitPrice: r.unitPrice, replacementOptions: r.options }) };
+              }),
+            },
+          },
+          include: RETURN_DETAILS,
+        });
       });
     } catch (err) {
       // The one-open-return-per-order index: a second tab or a second click got there first
@@ -112,9 +165,13 @@ export class ReturnsService {
 
   // The shopper changed their mind, before the shop approved it
   async cancel(userId: string, number: string, returnNumber: string): Promise<Order> {
-    const cancelled = await this.prisma.returnRequest.updateMany({
-      where: { number: returnNumber, status: 'REQUESTED', order: { number, userId } },
-      data: { status: 'CANCELLED', closedAt: new Date() },
+    const cancelled = await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.returnRequest.updateMany({
+        where: { number: returnNumber, status: 'REQUESTED', order: { number, userId } },
+        data: { status: 'CANCELLED', closedAt: new Date() },
+      });
+      if (moved.count === 1) await releaseReplacements(tx, returnNumber);
+      return moved;
     });
     if (cancelled.count === 0) {
       const ret = await this.prisma.returnRequest.findFirst({ where: { number: returnNumber, order: { number, userId } }, select: { status: true } });
@@ -142,6 +199,7 @@ export class ReturnsService {
       orderNumber: r.order.number,
       customer: r.order.user,
       reason: r.reason,
+      resolution: r.resolution,
       itemCount: r.items.reduce((s, i) => s + i.quantity, 0),
       refundAmount: r.refundAmount,
       createdAt: r.createdAt.toISOString(),
@@ -156,7 +214,7 @@ export class ReturnsService {
         action: 'return.approve',
         entityType: 'order',
         entityId: ret.order.number,
-        summary: `${ret.order.number}: return ${ret.number} approved (${formatPrice(ret.refundAmount)} to refund once it's back)`,
+        summary: `${ret.order.number}: ${ret.resolution === 'EXCHANGE' ? 'exchange' : 'return'} ${ret.number} approved (${ret.resolution === 'EXCHANGE' ? 'replacement to send' : `${formatPrice(ret.refundAmount)} to refund`} once it's back)`,
         changes: { returnStatus: { from: 'REQUESTED', to: 'APPROVED' } },
       });
       return ret;
@@ -168,6 +226,7 @@ export class ReturnsService {
   async reject(number: string, reason: string, actorId: string): Promise<AdminOrder> {
     const ret = await this.prisma.$transaction(async (tx) => {
       const ret = await this.claim(tx, number, ['REQUESTED'], 'rejected', { status: 'REJECTED', rejectionReason: reason, closedAt: new Date() });
+      await releaseReplacements(tx, number);
       await this.audit.record(tx, {
         actorId,
         action: 'return.reject',
@@ -269,7 +328,11 @@ export class ReturnsService {
     const ret = await this.prisma.returnRequest.findUnique({ where: { number }, include: RETURN_DETAILS });
     if (!ret) throw new NotFoundException('No such return');
     if (ret.status !== 'RECEIVED') {
-      throw new ConflictException(ret.status === 'REFUNDED' ? 'This return has already been refunded.' : `Only received returns can be refunded; this one is ${statusWords(ret.status)}.`);
+      throw new ConflictException(
+        ret.status === 'REFUNDED' ? 'This return has already been refunded.'
+        : ret.status === 'EXCHANGED' ? 'The replacement for this exchange has already been sent.'
+        : `Only received returns can be refunded; this one is ${statusWords(ret.status)}.`,
+      );
     }
     // THE CLAIM: the money goes out (Razorpay) outside any transaction, so mark the return as
     // being refunded first; a second click stops here
@@ -281,17 +344,64 @@ export class ReturnsService {
       refund = await this.refunds.refund(
         ret.order.number,
         // Where the shopper asked it to go (a cash-on-delivery order refunded to store credit needs no reference)
-        { amount: ret.refundAmount, reason: `Return ${ret.number}: ${RETURN_REASONS[ret.reason]}`, restock: false, to: ret.refundTo, reference: ret.refundTo === 'STORE_CREDIT' ? undefined : input.reference },
+        { amount: ret.refundAmount, reason: `${ret.resolution === 'EXCHANGE' ? 'Exchange' : 'Return'} ${ret.number}: ${RETURN_REASONS[ret.reason]}`, restock: false, to: ret.refundTo, reference: ret.refundTo === 'STORE_CREDIT' ? undefined : input.reference },
         actorId,
+        undefined,
+        // An exchange emails the shopper about the replacement instead
+        ret.resolution === 'EXCHANGE',
       );
     } catch (err) {
       // Nothing went out: free the return to be refunded again
       await this.prisma.returnRequest.update({ where: { id: ret.id }, data: { refundingAt: null } });
       throw err;
     }
-    await this.prisma.returnRequest.update({ where: { id: ret.id }, data: { status: 'REFUNDED', refundId: refund.id, refundedAt: new Date() } });
+    if (ret.resolution === 'EXCHANGE') await this.sendReplacement(ret, refund.id, actorId);
+    else await this.prisma.returnRequest.update({ where: { id: ret.id }, data: { status: 'REFUNDED', refundId: refund.id, refundedAt: new Date() } });
     this.logger.log({ returnNumber: number, refundId: refund.id, amount: refund.amount }, 'Return refunded');
     return this.adminOrders.get(ret.order.number);
+  }
+
+  // AN EXCHANGE, once its refund is in the shopper's store credit: the replacement order, paid
+  // with it (see OrdersService.placeReplacement). If that can't be done (a replacement deleted
+  // from the shop meanwhile, or the credit spent), the exchange ends as a refund to store credit
+  // instead: the shopper loses nothing, and the stock set aside goes back on sale.
+  private async sendReplacement(ret: ReturnDetails, refundId: string, actorId: string): Promise<void> {
+    const lines = ret.items.map((i) => ({ variantId: i.replacementVariantId, quantity: i.quantity, unitPrice: i.replacementUnitPrice!, options: i.replacementOptions as Record<string, string> }));
+    let placed;
+    try {
+      placed = await this.prisma.$transaction(async (tx) => {
+        if (lines.some((l) => l.variantId === null)) throw new ConflictException('A replacement has been removed from the shop since the exchange was asked for.');
+        const order = await this.orders.placeReplacement(tx, {
+          userId: ret.order.userId,
+          shippingAddress: ret.order.shippingAddress as OrderAddress,
+          key: `exchange-${ret.number}`,
+          lines: lines.map((l) => ({ ...l, variantId: l.variantId! })),
+        });
+        await tx.returnRequest.update({ where: { id: ret.id }, data: { status: 'EXCHANGED', refundId, refundedAt: new Date(), replacementOrderId: order.id } });
+        await this.audit.record(tx, {
+          actorId,
+          action: 'return.exchange',
+          entityType: 'order',
+          entityId: ret.order.number,
+          summary: `${ret.order.number}: exchange ${ret.number} done, replacement order ${order.number} placed (paid with the refund, in store credit)`,
+          changes: { returnStatus: { from: 'RECEIVED', to: 'EXCHANGED' } },
+        });
+        return order;
+      });
+    } catch (err) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.returnRequest.update({ where: { id: ret.id }, data: { status: 'REFUNDED', refundId, refundedAt: new Date() } });
+        await releaseReplacements(tx, ret.number);
+      });
+      this.logger.warn({ err, returnNumber: ret.number }, 'Exchange ended as a refund to store credit');
+      const view = toOrder(await this.prisma.order.findUniqueOrThrow({ where: { id: ret.order.id }, include: ORDER_INCLUDE }));
+      await this.emails.enqueue(orderRefundedMessage(ret.order.user.email, ret.order.user.name, view, ret.refundAmount, `Return ${ret.number}: we couldn't send the replacement, so we've refunded you instead.`, null, ret.refundAmount));
+      const why = err instanceof ConflictException ? err.message : 'It could not be placed.';
+      throw new ConflictException(`The replacement couldn't be sent: ${why} The return was refunded to the customer's store credit instead.`);
+    }
+    const difference = exchangeDifference(ret.refundAmount, lines);
+    this.logger.log({ returnNumber: ret.number, replacementOrder: placed.number, difference }, 'Exchange replacement placed');
+    await this.emails.enqueue(exchangeSentMessage(ret.order.user.email, ret.order.user.name, forEmail(ret), placed.number, difference, this.link(`/account/orders/${placed.number}`)));
   }
 
   // The return pickup's courier says the parcel reached the shop (from ShippingService)
@@ -364,10 +474,25 @@ export class ReturnsService {
   }
 }
 
+// Puts the stock set aside for an exchange's replacements back on sale (it was cancelled,
+// rejected, or ended as a refund)
+async function releaseReplacements(tx: Prisma.TransactionClient, returnNumber: string): Promise<void> {
+  const items = await tx.returnItem.findMany({
+    where: { returnRequest: { number: returnNumber }, replacementVariantId: { not: null } },
+    orderBy: { replacementVariantId: 'asc' },
+  });
+  for (const item of items) {
+    await tx.productVariant.update({ where: { id: item.replacementVariantId! }, data: { stock: { increment: item.quantity } } });
+  }
+}
+
 const forEmail = (r: ReturnDetails) => ({
   number: r.number,
   orderNumber: r.order.number,
   refundAmount: r.refundAmount,
+  promise: r.resolution === 'EXCHANGE'
+    ? 'send your replacement'
+    : `refund ${formatPrice(r.refundAmount)}${r.refundTo === 'STORE_CREDIT' ? ' to your store credit' : ''}`,
   items: [...r.items]
     .sort((a, b) => a.orderItem.position - b.orderItem.position)
     .map((i) => ({ productName: i.orderItem.productName, options: i.orderItem.options as Record<string, string>, quantity: i.quantity })),

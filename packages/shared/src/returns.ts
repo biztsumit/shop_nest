@@ -10,6 +10,14 @@ import { refundToSchema } from "./store-credit.js";
 //   RECEIVED   the parcel is back at the shop; the items are back on sale
 //   REFUNDED   the money is on its way back (with a credit note, if the order was invoiced)
 // or REJECTED (with the shop's reason) or CANCELLED (by the shopper, before approval).
+//
+// EXCHANGES are returns too: each item names its replacement (another size or colour of the
+// same product, or the same one), whose stock is set aside when the shopper asks. Once the
+// parcel is back, the return is refunded to store credit (with its credit note, as usual) and a
+// replacement order, paid with that store credit, sends the replacements (with its own invoice):
+//   ... RECEIVED → EXCHANGED   the replacement order is placed, and ships like any order
+// A replacement can't cost more than what was paid for the item it replaces (no payment step);
+// if it costs less, the difference stays in the shopper's store credit.
 
 export const RETURN_WINDOW_DAYS = 7;
 
@@ -28,10 +36,14 @@ export const RETURN_REASONS = {
 export const returnReasonSchema = z.enum(Object.keys(RETURN_REASONS) as [keyof typeof RETURN_REASONS, ...Array<keyof typeof RETURN_REASONS>]);
 export type ReturnReason = z.infer<typeof returnReasonSchema>;
 
-export const returnStatusSchema = z.enum(["REQUESTED", "APPROVED", "RECEIVED", "REFUNDED", "REJECTED", "CANCELLED"]);
+export const returnStatusSchema = z.enum(["REQUESTED", "APPROVED", "RECEIVED", "REFUNDED", "EXCHANGED", "REJECTED", "CANCELLED"]);
 export type ReturnStatus = z.infer<typeof returnStatusSchema>;
 // Still going: an order has at most one of these at a time
 export const OPEN_RETURN_STATUSES = ["REQUESTED", "APPROVED", "RECEIVED"] as const satisfies readonly ReturnStatus[];
+
+// What the shopper gets for the items: their money back, or replacements
+export const returnResolutionSchema = z.enum(["REFUND", "EXCHANGE"]);
+export type ReturnResolution = z.infer<typeof returnResolutionSchema>;
 
 // "RT000001", like order numbers
 export const returnNumberSchema = z.string().regex(/^RT\d{6,}$/, "must be a return number like RT000001");
@@ -41,16 +53,24 @@ export const returnNumberSchema = z.string().regex(/^RT\d{6,}$/, "must be a retu
 // POST /api/orders/:number/returns
 export const createReturnSchema = z.object({
   items: z
-    .array(z.object({ orderItemId: z.uuid(), quantity: z.number().int().min(1).max(99) }))
+    // An exchange: the variant to send instead (`quantity` of it)
+    .array(z.object({ orderItemId: z.uuid(), quantity: z.number().int().min(1).max(99), replacementVariantId: z.uuid().optional() }))
     .min(1, "choose at least one item to send back")
     .max(50)
     .refine((items) => new Set(items.map((i) => i.orderItemId)).size === items.length, "lists an item twice"),
   reason: returnReasonSchema,
   // What happened, in the shopper's words (required for "something else")
   note: z.string().trim().max(500).default(""),
-  // Where the refund goes: back the way it was paid, or to store credit (at once)
+  // Where the refund goes: back the way it was paid, or to store credit (at once). An exchange
+  // always goes to store credit, which pays for the replacements.
   refundTo: refundToSchema.default("ORIGINAL"),
-}).refine((r) => r.reason !== "OTHER" || r.note.length > 0, { path: ["note"], message: "tell us what's wrong" });
+  resolution: returnResolutionSchema.default("REFUND"),
+})
+  .refine((r) => r.reason !== "OTHER" || r.note.length > 0, { path: ["note"], message: "tell us what's wrong" })
+  .refine((r) => r.items.every((i) => (i.replacementVariantId !== undefined) === (r.resolution === "EXCHANGE")), {
+    path: ["items"],
+    message: "an exchange names a replacement for every item, and a refund for none",
+  });
 export type CreateReturn = z.input<typeof createReturnSchema>;
 
 // POST /api/admin/returns/:number/reject
@@ -69,6 +89,8 @@ export const returnItemSchema = z.object({
   options: z.record(z.string(), z.string()),
   quantity: z.number().int(),
   amount: z.number().int(),          // paise: what comes back for these
+  // An exchange: what's sent instead (variantId null if it's since been deleted from the shop)
+  replacement: z.object({ variantId: z.uuid().nullable(), options: z.record(z.string(), z.string()), unitPrice: z.number().int() }).nullable(),
 });
 
 export const returnSchema = z.object({
@@ -79,6 +101,9 @@ export const returnSchema = z.object({
   items: z.array(returnItemSchema),
   refundAmount: z.number().int(),    // paise: the items' amounts added up
   refundTo: refundToSchema,
+  resolution: returnResolutionSchema,
+  // An exchange, once the parcel is back: the order sending the replacements
+  replacementOrderNumber: z.string().nullable(),
   rejectionReason: z.string().nullable(),
   // The courier coming to collect it (null until booked, and for returns handled by hand)
   pickup: shipmentSchema.nullable(),
@@ -97,6 +122,7 @@ export const adminReturnSummarySchema = z.object({
   orderNumber: z.string(),
   customer: z.object({ name: z.string(), email: z.string() }),
   reason: returnReasonSchema,
+  resolution: returnResolutionSchema,
   itemCount: z.number().int(),
   refundAmount: z.number().int(),
   createdAt: z.string(),
@@ -138,3 +164,8 @@ export const returnAmounts = (input: {
     return { orderItemId: r.orderItemId, quantity: r.quantity, amount };
   });
 };
+
+// An exchange: what's left of the refund once the replacements are paid for (it stays in the
+// shopper's store credit)
+export const exchangeDifference = (refundAmount: number, replacements: Array<{ unitPrice: number; quantity: number }>): number =>
+  refundAmount - replacements.reduce((s, r) => s + r.unitPrice * r.quantity, 0);

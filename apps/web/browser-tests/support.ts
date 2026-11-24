@@ -144,16 +144,16 @@ export const courierUpdate = (awb: string, status: string, date: string) =>
   });
 
 
-// A cash-on-delivery order of two Classic Tees (₹499 each), shipped and delivered, set up through
-// the API. Returns its number.
-export const deliveredOrder = async (shopper: Account, admin: Account): Promise<string> => {
-  const product = await api<{ variants: Array<{ id: string }> }>("/products/classic-tee");
+// A cash-on-delivery order of two Classic Tees (₹499 each), or `quantity` of the first size of
+// product `slug`, shipped and delivered, set up through the API. Returns its number.
+export const deliveredOrder = async (shopper: Account, admin: Account, { slug = "classic-tee", quantity = 2 } = {}): Promise<string> => {
+  const product = await api<{ variants: Array<{ id: string }> }>(`/products/${slug}`);
   const address = await api<{ id: string }>("/addresses", {
     method: "POST",
     token: shopper.token,
     body: { fullName: `${shopper.name} Rao`, phone: "9876543210", line1: "4 Lake View", city: "Pune", state: "Maharashtra", pincode: "411001" },
   });
-  await api("/cart/items", { method: "POST", token: shopper.token, body: { variantId: product.variants[0]!.id, quantity: 2 } });
+  await api("/cart/items", { method: "POST", token: shopper.token, body: { variantId: product.variants[0]!.id, quantity } });
   const order = await api<{ number: string }>("/orders", {
     method: "POST",
     token: shopper.token,

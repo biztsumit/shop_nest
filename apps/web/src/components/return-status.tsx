@@ -7,6 +7,7 @@ const STATUS: Record<ReturnStatus, { label: string; tone: BadgeTone }> = {
   APPROVED: { label: "Approved · awaiting the parcel", tone: "info" },
   RECEIVED: { label: "Received · to refund", tone: "info" },
   REFUNDED: { label: "Refunded", tone: "success" },
+  EXCHANGED: { label: "Exchanged", tone: "success" },
   REJECTED: { label: "Not accepted", tone: "danger" },
   CANCELLED: { label: "Cancelled", tone: "neutral" },
 };
@@ -26,13 +27,14 @@ export function ReturnItems({ ret }: { ret: Return }) {
             <span>
               {item.productName}
               {Object.keys(item.options).length > 0 && <span className="text-muted"> ({formatOptions(item.options)})</span>} × {item.quantity}
+              {item.replacement && <span className="text-muted"> → {formatOptions(item.replacement.options) || "the same"}</span>}
             </span>
             <span className="tabular-nums">{formatPrice(item.amount)}</span>
           </li>
         ))}
       </ul>
       <div className="flex justify-between border-t border-line pt-2 font-medium">
-        <span>Refund{ret.refundTo === "STORE_CREDIT" && <span className="font-normal text-muted"> to store credit</span>}</span>
+        <span>{ret.resolution === "EXCHANGE" ? "Paid for these" : "Refund"}{ret.resolution === "REFUND" && ret.refundTo === "STORE_CREDIT" && <span className="font-normal text-muted"> to store credit</span>}</span>
         <span className="tabular-nums">{formatPrice(ret.refundAmount)}</span>
       </div>
       <p className="text-muted">

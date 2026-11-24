@@ -206,6 +206,8 @@ type ReturnForEmail = {
   orderNumber: string;
   refundAmount: number;
   items: Array<{ productName: string; options: Record<string, string>; quantity: number }>;
+  // What the shop does once the parcel is back: "refund ₹499", or "send your replacement"
+  promise: string;
 };
 
 const returnItemLines = (r: ReturnForEmail): string =>
@@ -224,9 +226,9 @@ export const returnRequestedMessage = (to: string, name: string, r: ReturnForEma
   html: layout(
     `Hi ${name},`,
     `<p>You've asked to return these items from order <strong>${escape(r.orderNumber)}</strong>:</p>${returnItemList(r)}
-     <p>We'll look at it within a working day. Once it's approved, a courier comes to collect the parcel, and we refund <strong>${formatPrice(r.refundAmount)}</strong> when it's back with us.</p>${button(link, 'See your return')}`,
+     <p>We'll look at it within a working day. Once it's approved, a courier comes to collect the parcel, and we ${escape(r.promise)} when it's back with us.</p>${button(link, 'See your return')}`,
   ),
-  text: `Hi ${name},\n\nYou've asked to return these items from order ${r.orderNumber}:\n${returnItemLines(r)}\n\nWe'll look at it within a working day. Once it's approved, a courier comes to collect the parcel, and we refund ${formatPrice(r.refundAmount)} when it's back with us.\nSee your return: ${link}\n`,
+  text: `Hi ${name},\n\nYou've asked to return these items from order ${r.orderNumber}:\n${returnItemLines(r)}\n\nWe'll look at it within a working day. Once it's approved, a courier comes to collect the parcel, and we ${r.promise} when it's back with us.\nSee your return: ${link}\n`,
 });
 
 export const returnApprovedMessage = (to: string, name: string, r: ReturnForEmail, link: string): EmailMessage => ({
@@ -235,9 +237,9 @@ export const returnApprovedMessage = (to: string, name: string, r: ReturnForEmai
   html: layout(
     `Hi ${name},`,
     `<p>Your return <strong>${escape(r.number)}</strong> (order ${escape(r.orderNumber)}) is approved. Please pack the items in their original packaging, with any tags still on:</p>${returnItemList(r)}
-     <p>A courier will come to the delivery address to collect it; we'll email the tracking details once it's booked. We refund <strong>${formatPrice(r.refundAmount)}</strong> as soon as the parcel is back with us.</p>${button(link, 'See your return')}`,
+     <p>A courier will come to the delivery address to collect it; we'll email the tracking details once it's booked. We ${escape(r.promise)} as soon as the parcel is back with us.</p>${button(link, 'See your return')}`,
   ),
-  text: `Hi ${name},\n\nYour return ${r.number} (order ${r.orderNumber}) is approved. Please pack the items in their original packaging, with any tags still on:\n${returnItemLines(r)}\n\nA courier will come to the delivery address to collect it; we'll email the tracking details once it's booked. We refund ${formatPrice(r.refundAmount)} as soon as the parcel is back with us.\nSee your return: ${link}\n`,
+  text: `Hi ${name},\n\nYour return ${r.number} (order ${r.orderNumber}) is approved. Please pack the items in their original packaging, with any tags still on:\n${returnItemLines(r)}\n\nA courier will come to the delivery address to collect it; we'll email the tracking details once it's booked. We ${r.promise} as soon as the parcel is back with us.\nSee your return: ${link}\n`,
 });
 
 // The return pickup is booked: who's coming, and the tracking number
@@ -251,6 +253,21 @@ export const returnPickupBookedMessage = (to: string, name: string, r: ReturnFor
   ),
   text: `Hi ${name},\n\n${pickup.courierName} will collect your return ${r.number} from the delivery address, usually within 1-2 working days. Tracking number: ${pickup.awb}.\nPlease have the parcel packed and ready.\n${pickup.trackingUrl ? `Track the pickup: ${pickup.trackingUrl}` : `See your return: ${link}`}\n`,
 });
+
+// An exchange's parcel is back: the replacement order is placed (and any difference is in their
+// store credit)
+export const exchangeSentMessage = (to: string, name: string, r: ReturnForEmail, replacementOrderNumber: string, difference: number, link: string): EmailMessage => {
+  const extra = difference > 0 ? ` The ${formatPrice(difference)} difference is in your store credit, ready to spend.` : '';
+  return {
+    to,
+    subject: `Your replacement for return ${r.number} is on its way soon`,
+    html: layout(
+      `Hi ${name},`,
+      `<p>Your return <strong>${escape(r.number)}</strong> is back with us, so we're sending your replacement as order <strong>${escape(replacementOrderNumber)}</strong>. We'll email the tracking details once it ships.${escape(extra)}</p>${button(link, 'See the replacement order')}`,
+    ),
+    text: `Hi ${name},\n\nYour return ${r.number} is back with us, so we're sending your replacement as order ${replacementOrderNumber}. We'll email the tracking details once it ships.${extra}\nSee the replacement order: ${link}\n`,
+  };
+};
 
 export const returnRejectedMessage = (to: string, name: string, r: ReturnForEmail, reason: string, link: string): EmailMessage => ({
   to,
