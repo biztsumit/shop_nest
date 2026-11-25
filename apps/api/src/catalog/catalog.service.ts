@@ -12,6 +12,8 @@ import {
   type ProductSuggestions,
   type ProductSummary,
   type Vocabulary,
+  sizeGuideSchema,
+  type SizeGuide,
 } from '@shop/shared';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -129,6 +131,8 @@ export class CatalogService {
       select: {
         ...summarySelect,
         description: true,
+        fitNote: true,
+        categoryId: true,
         images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { url: true, alt: true } },
         variants: {
           orderBy: [{ position: 'asc' }, { id: 'asc' }],
@@ -147,7 +151,21 @@ export class CatalogService {
       images: product.images,
       variants: product.variants.map((v) => ({ ...v, options: v.options as Record<string, string> })),
       rating: await ratingSummary(this.prisma, product.id),
+      fitNote: product.fitNote,
+      sizeGuide: await this.sizeGuideFor(product.categoryId),
     };
+  }
+
+  // The size chart of a category, or of the nearest category above it that has one
+  private async sizeGuideFor(categoryId: string | null): Promise<SizeGuide | null> {
+    // A few levels at most; the limit guards against a loop in the tree
+    for (let id = categoryId, depth = 0; id && depth < 10; depth++) {
+      const category = await this.prisma.category.findUnique({ where: { id }, select: { sizeGuide: true, parentId: true } });
+      if (!category) return null;
+      if (category.sizeGuide) return sizeGuideSchema.parse(category.sizeGuide);
+      id = category.parentId;
+    }
+    return null;
   }
 
   // The colours and sizes on offer, each with how many products would match if it were

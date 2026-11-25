@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fitNoteSchema, sizeGuideSchema } from "./size-guide.js";
 import { gstRateSchema, hsnCodeSchema } from "./invoices.js";
 import { paiseSchema } from "./money.js";
 import { ratingSummarySchema } from "./reviews.js";
@@ -41,6 +42,8 @@ export const createCategorySchema = z.object({
   slug: slugSchema,
   description: z.string().trim().max(2000).default(""),
   parentId: z.uuid().nullable().default(null),
+  // The chart shown on its products' pages (null = its parent's, if any)
+  sizeGuide: sizeGuideSchema.nullable().default(null),
 });
 
 export const createVariantSchema = z
@@ -61,6 +64,8 @@ export const createProductSchema = z.object({
   name: z.string().trim().min(1, "is required").max(200),
   slug: slugSchema,
   description: z.string().trim().max(10_000).default(""),
+  // How it fits, next to the sizes: "Runs small: we suggest a size up" ("" = nothing to say)
+  fitNote: fitNoteSchema.default(""),
   status: productStatusSchema.default("DRAFT"),
   categoryId: z.uuid().nullable().default(null),
   // For GST invoices: what kind of goods (HSN code) and the GST rate (%) included in its prices
@@ -118,6 +123,9 @@ export const productDetailSchema = productSummarySchema.omit({ image: true }).ex
   images: z.array(imageSchema),
   variants: z.array(productVariantSchema),
   rating: ratingSummarySchema,
+  fitNote: z.string(),
+  // Its category's size chart (or the nearest parent category's); null = none
+  sizeGuide: sizeGuideSchema.nullable(),
 });
 
 // A page of results, and the cursor to ask for the next one (null = this was the last page)

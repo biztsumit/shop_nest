@@ -64,7 +64,7 @@ Built one step at a time. Each step: working code, tests, and what's new explain
 - [x] 12.4 Delivery estimate on the product page: PIN code → "Delivery by …" (packing days + the couriers' journey) and whether cash on delivery is available (Shiprocket serviceability, remembered per PIN code for 6 hours); the PIN code remembered in the browser; checkout shows the estimate for the chosen address, warns about PIN codes couriers don't serve, and offers no cash on delivery where couriers can't collect cash (the API refuses it too; a Shiprocket outage never blocks an order)
 
 ## Phase 13: Helping people buy
-- [ ] 13.1 Size guide (a chart per category, shown on the product page) and fit notes per product
+- [x] 13.1 Size guide (a chart per category, shown on the product page; a category without one uses its parent's; the picked size highlighted; written by the admin as simple text with a live preview on a new Categories page) and fit notes per product ("Runs small: we suggest a size up"); the demo shop has charts for tops, jeans and shoes
 - [ ] 13.2 Photos per colour: picking a colour shows its photos
 - [ ] 13.3 Recommendations: "You may also like" (same category, similar price) and "Recently viewed", with no tracking service
 - [ ] 13.4 GSTIN at checkout: business buyers' invoices carry their GSTIN (input tax credit)

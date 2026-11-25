@@ -8,10 +8,10 @@
 //   (a sale price below the price, a bad slug...) fails here, loudly.
 // - Refuses to run in production.
 import { pgAdapter } from '../src/prisma/adapter.js';
-import { createCategorySchema, createProductSchema, slugify, type ProductStatus } from '@shop/shared';
+import { createCategorySchema, createProductSchema, slugify, type ProductStatus, type SizeGuide } from '@shop/shared';
 import { pathToFileURL } from 'node:url';
 import { optionsKey, normaliseOptions } from '../src/catalog/variant-options.js';
-import { PrismaClient } from '../src/generated/prisma/client.js';
+import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 
 type Options = Record<string, string>;
 type DemoProduct = {
@@ -26,14 +26,37 @@ type DemoProduct = {
   options?: Record<string, string[]>;
   soldOut?: Options[];                // combinations with no stock
   priceBySize?: Record<string, number>; // bigger sizes can cost more
+  fitNote?: string;                   // "Runs small: we suggest a size up"
 };
 
-const CATEGORIES: Array<{ name: string; slug: string; parent?: string; description: string }> = [
-  { name: 'Clothing', slug: 'clothing', description: 'Everyday clothes in natural fabrics.' },
+const CATEGORIES: Array<{ name: string; slug: string; parent?: string; description: string; sizeGuide?: SizeGuide }> = [
+  // Its size chart covers the tops below it (T-shirts, Hoodies); Jeans has its own
+  {
+    name: 'Clothing', slug: 'clothing', description: 'Everyday clothes in natural fabrics.',
+    sizeGuide: {
+      columns: ['Size', 'Chest (in)', 'Length (in)', 'Shoulder (in)'],
+      rows: [['S', '36', '27', '17'], ['M', '38', '28', '18'], ['L', '40', '29', '19'], ['XL', '42', '30', '20']],
+      note: 'Garment measurements. Measure a top that fits you well, laid flat, and compare.',
+    },
+  },
   { name: 'T-shirts', slug: 't-shirts', parent: 'clothing', description: 'Soft cotton tees, plain and printed.' },
   { name: 'Hoodies', slug: 'hoodies', parent: 'clothing', description: 'Warm layers for cool evenings.' },
-  { name: 'Jeans', slug: 'jeans', parent: 'clothing', description: 'Denim that lasts.' },
-  { name: 'Footwear', slug: 'footwear', description: 'Shoes for walking, running and everything between.' },
+  {
+    name: 'Jeans', slug: 'jeans', parent: 'clothing', description: 'Denim that lasts.',
+    sizeGuide: {
+      columns: ['Waist', 'Waist (in)', 'Hip (in)', 'Inseam (in)'],
+      rows: [['28', '28', '36', '31'], ['30', '30', '38', '31'], ['32', '32', '40', '32'], ['34', '34', '42', '32']],
+      note: 'Measure round your natural waist, just above the hip bones.',
+    },
+  },
+  {
+    name: 'Footwear', slug: 'footwear', description: 'Shoes for walking, running and everything between.',
+    sizeGuide: {
+      columns: ['UK', 'EU', 'US (men)', 'Foot length (cm)'],
+      rows: [['6', '40', '7', '24.5'], ['7', '41', '8', '25.4'], ['8', '42', '9', '26.2'], ['9', '43', '10', '27.1'], ['10', '44', '11', '27.9']],
+      note: 'Stand on a sheet of paper, mark heel and longest toe, and measure between. Between sizes? Go up.',
+    },
+  },
   { name: 'Home & Kitchen', slug: 'home-kitchen', description: 'Small things that make a home.' },
   { name: 'Accessories', slug: 'accessories', description: 'Bags, wallets, hats and watches.' },
   { name: 'Electronics', slug: 'electronics', description: 'Audio and gadgets.' },
@@ -45,6 +68,7 @@ const PRODUCTS: DemoProduct[] = [
   {
     name: 'Classic Cotton Tee', code: 'CCT', category: 't-shirts', price: 59900,
     description: 'A heavyweight 100% cotton T-shirt with a relaxed fit. Pre-shrunk, so it keeps its shape wash after wash.',
+    fitNote: 'Relaxed fit: for a closer fit, choose a size down.',
     options: { size: SIZES, colour: ['Black', 'White', 'Navy'] },
     soldOut: [{ size: 'XL', colour: 'Navy' }, { size: 'S', colour: 'White' }],
   },
@@ -185,6 +209,7 @@ const buildProducts = () =>
       name: p.name,
       slug,
       description: p.description,
+      fitNote: p.fitNote ?? '',
       status: p.status ?? 'ACTIVE',
       hsnCode: GST[p.code]?.[0] ?? '',
       gstRate: GST[p.code]?.[1] ?? 18,
@@ -231,7 +256,7 @@ export async function seedCatalog(prisma: PrismaClient): Promise<{ categories: n
   const categoryIds = new Map<string, string>();
   for (const c of CATEGORIES) {
     const data = createCategorySchema.parse({ ...c, parentId: c.parent ? categoryIds.get(c.parent) : null });
-    const row = await prisma.category.upsert({ where: { slug: data.slug }, create: data, update: data });
+    const row = await prisma.category.upsert({ where: { slug: data.slug }, create: { ...data, sizeGuide: data.sizeGuide ?? Prisma.DbNull }, update: { ...data, sizeGuide: data.sizeGuide ?? Prisma.DbNull } });
     categoryIds.set(row.slug, row.id);
   }
 

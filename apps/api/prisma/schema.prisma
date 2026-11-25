@@ -29,6 +29,9 @@ model Category {
   name        String     @db.VarChar(100)
   slug        String     @unique @db.VarChar(120) // "t-shirts": used in URLs
   description String     @default("")
+  // The size chart shown on its products' pages ({columns, rows, note}: see size-guide.ts in
+  // @shop/shared). null = none of its own: its parent's is used, if any.
+  sizeGuide   Json?      @map("size_guide")
   // Optional parent, for "Clothing › T-shirts". Deleting a parent keeps its children (they
   // become top level) rather than deleting them.
   parentId    String?    @map("parent_id") @db.Uuid
@@ -55,6 +58,8 @@ model Product {
   name          String           @db.VarChar(200)
   slug          String           @unique @db.VarChar(220)
   description   String           @default("")
+  // How it fits, shown by the sizes: "Runs small: we suggest a size up" ("" = nothing to say)
+  fitNote       String           @default("") @map("fit_note") @db.VarChar(200)
   status        ProductStatus    @default(DRAFT)
   // Deleting a category leaves its products uncategorised, never deletes them
   categoryId    String?          @map("category_id") @db.Uuid

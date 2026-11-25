@@ -214,7 +214,7 @@ describe('Returns (e2e)', () => {
       boss.as('post', `/admin/returns/${ret.number}/refund`, { reference: 'UPI 412345678901' }),
       boss.as('post', `/admin/returns/${ret.number}/refund`, { reference: 'UPI 412345678901' }),
     ]);
-    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect([a.status, b.status].sort((x, y) => x - y)).toEqual([200, 409]);
     const refunds = await prisma.refund.findMany();
     expect(refunds).toMatchObject([{ amount: 99800, reference: 'UPI 412345678901', status: 'PROCESSED' }]);
     expect(await prisma.creditNote.count()).toBe(1);

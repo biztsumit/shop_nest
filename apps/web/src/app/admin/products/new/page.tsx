@@ -34,6 +34,7 @@ export default function NewProductPage() {
       name,
       slug,
       description: form.description,
+      fitNote: form.fitNote ?? "",
       categoryId: form.categoryId || null,
       hsnCode: form.hsnCode ?? "",
       gstRate: Number(form.gstRate),
@@ -77,6 +78,7 @@ export default function NewProductPage() {
           <TextField label="Name" value={name} onChange={(e) => { setName(e.target.value); if (!slugTouched) setSlug(slugify(e.target.value)); }} error={fields.name} />
           <TextField label="Slug (the web address)" value={slug} onChange={(e) => { setSlug(e.target.value); setSlugTouched(true); }} error={fields.slug} hint={slug ? `/products/${slug}` : undefined} />
           <div className="sm:col-span-2"><TextareaField label="Description" name="description" error={fields.description} /></div>
+          <div className="sm:col-span-2"><TextField label="Fit note (optional)" name="fitNote" maxLength={200} hint="Shown by the sizes, e.g. Runs small: we suggest a size up" error={fields.fitNote} /></div>
           <SelectField label="Category" name="categoryId" defaultValue="">
             <option value="">No category</option>
             {cats?.map((c) => <option key={c.id} value={c.id}>{c.parentId ? `— ${c.name}` : c.name}</option>)}

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { gstRateSchema, hsnCodeSchema } from "./invoices.js";
-import { productStatusSchema, slugSchema, variantOptionsSchema } from "./catalog.js";
+import { categorySchema, productStatusSchema, slugSchema, variantOptionsSchema } from "./catalog.js";
+import { fitNoteSchema, sizeGuideSchema } from "./size-guide.js";
 import { paiseSchema } from "./money.js";
 import { orderSchema, orderStatusSchema, orderSummarySchema } from "./orders.js";
 import { refundSchema } from "./payments.js";
@@ -19,6 +20,7 @@ export const updateProductSchema = z
     name: z.string().trim().min(1, "is required").max(200),
     slug: slugSchema,
     description: z.string().trim().max(10_000),
+    fitNote: fitNoteSchema,
     status: productStatusSchema,
     categoryId: z.uuid().nullable(),
     hsnCode: hsnCodeSchema,
@@ -73,12 +75,36 @@ export const adminVariantSchema = z.object({
 // The product editor
 export const adminProductDetailSchema = adminProductSchema.omit({ category: true, imageUrl: true }).extend({
   description: z.string(),
+  fitNote: z.string(),
   categoryId: z.uuid().nullable(),
   hsnCode: z.string(),
   gstRate: z.number(),
   images: z.array(z.object({ url: z.string(), alt: z.string() })),
   variants: z.array(adminVariantSchema),
 });
+
+// ---------- Categories ----------
+
+// GET /api/admin/categories: every category, with what only admins edit
+export const adminCategorySchema = categorySchema.extend({
+  description: z.string(),
+  sizeGuide: sizeGuideSchema.nullable(),
+});
+export const adminCategoryListSchema = z.array(adminCategorySchema);
+
+// PATCH /api/admin/categories/:id
+export const updateCategorySchema = z
+  .object({
+    name: z.string().trim().min(1, "is required").max(100),
+    description: z.string().trim().max(2000),
+    // null = no chart of its own (its parent's is used, if any)
+    sizeGuide: sizeGuideSchema.nullable(),
+  })
+  .partial()
+  .refine((c) => Object.keys(c).length > 0, "send at least one field to change");
+
+export type AdminCategory = z.infer<typeof adminCategorySchema>;
+export type UpdateCategory = z.infer<typeof updateCategorySchema>;
 
 // ---------- Orders ----------
 

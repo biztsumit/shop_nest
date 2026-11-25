@@ -69,7 +69,7 @@ function Details({ product, categories, onSave }: { product: AdminProductDetail;
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     setBusy(true);
-    await onSave({ name: f.name, slug: f.slug, description: f.description, status: f.status as ProductStatus, categoryId: f.categoryId || null, hsnCode: f.hsnCode ?? "", gstRate: Number(f.gstRate) });
+    await onSave({ name: f.name, slug: f.slug, description: f.description, fitNote: f.fitNote ?? "", status: f.status as ProductStatus, categoryId: f.categoryId || null, hsnCode: f.hsnCode ?? "", gstRate: Number(f.gstRate) });
     setBusy(false);
   };
   return (
@@ -78,6 +78,7 @@ function Details({ product, categories, onSave }: { product: AdminProductDetail;
         <TextField label="Name" name="name" defaultValue={product.name} />
         <TextField label="Slug" name="slug" defaultValue={product.slug} hint="Changing it breaks old links to this product" />
         <div className="sm:col-span-2"><TextareaField label="Description" name="description" defaultValue={product.description} /></div>
+        <div className="sm:col-span-2"><TextField label="Fit note (optional)" name="fitNote" maxLength={200} defaultValue={product.fitNote} hint="Shown by the sizes, e.g. Runs small: we suggest a size up" /></div>
         <SelectField label="Category" name="categoryId" defaultValue={product.categoryId ?? ""}>
           <option value="">No category</option>
           {categories.map((c) => <option key={c.id} value={c.id}>{c.parentId ? `— ${c.name}` : c.name}</option>)}

@@ -4,6 +4,7 @@ import type { ProductDetail } from "@shop/shared";
 import { Check, Truck } from "lucide-react";
 import { useState } from "react";
 import { DeliveryCheck } from "@/components/delivery-check";
+import { SizeGuideButton } from "@/components/size-guide";
 import { Price } from "@/components/ui/price";
 import { WishlistButton } from "@/components/wishlist-button";
 import { cn } from "@/lib/cn";
@@ -55,6 +56,14 @@ export function PurchasePanel({ product }: { product: ProductDetail }) {
           </div>
         </fieldset>
       ))}
+
+      {/* How it fits, and the category's size chart (the picked size highlighted) */}
+      {(product.fitNote || product.sizeGuide) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+          {product.fitNote ? <p><span className="font-medium">Fit:</span> <span className="text-muted">{product.fitNote}</span></p> : <span />}
+          {product.sizeGuide && <SizeGuideButton guide={product.sizeGuide} productName={product.name} highlight={chosen.size ?? chosen.waist ?? null} />}
+        </div>
+      )}
 
       <p className="text-sm" aria-live="polite">
         {!variant ? (

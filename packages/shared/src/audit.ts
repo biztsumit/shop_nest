@@ -13,6 +13,7 @@ export const AUDIT_ACTIONS = [
   "variant.update",
   "variant.delete",
   "category.create",
+  "category.update",
   "order.ship",
   "order.deliver",
   "order.cancel",

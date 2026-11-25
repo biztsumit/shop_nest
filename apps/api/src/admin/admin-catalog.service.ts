@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
   formatPrice,
+  type AdminCategory,
   type AdminProduct,
   type AdminProductDetail,
   type AdminProductListQuery,
@@ -9,13 +10,15 @@ import {
   type CreateProduct,
   type CreateVariant,
   type Page,
+  type SizeGuide,
+  type UpdateCategory,
   type UpdateProduct,
   type UpdateVariant,
 } from '@shop/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { describeChanges, diffChanges, type Changes } from '../audit/changes.js';
 import { normaliseOptions, optionsKey } from '../catalog/variant-options.js';
-import type { Prisma, ProductVariant } from '../generated/prisma/client.js';
+import { Prisma, type Category as CategoryRow, type ProductVariant } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { rethrowUnique } from './prisma-errors.js';
 
@@ -92,6 +95,7 @@ export class AdminCatalogService {
             name: input.name,
             slug: input.slug,
             description: input.description,
+            fitNote: input.fitNote,
             status: input.status,
             categoryId: input.categoryId,
             hsnCode: input.hsnCode,
@@ -208,7 +212,7 @@ export class AdminCatalogService {
   async createCategory(input: CreateCategory, actorId: string): Promise<Category> {
     try {
       const c = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.category.create({ data: input });
+        const created = await tx.category.create({ data: { ...input, sizeGuide: input.sizeGuide ?? Prisma.DbNull } });
         await this.audit.record(tx, { actorId, action: 'category.create', entityType: 'category', entityId: created.id, summary: `Created the category "${created.name}"` });
         return created;
       });
@@ -216,6 +220,40 @@ export class AdminCatalogService {
     } catch (err) {
       return rethrowUnique(err, { slug: 'Another category already uses this slug.' });
     }
+  }
+
+  // Every category, A to Z, with how many products are in it (directly)
+  async listCategories(): Promise<AdminCategory[]> {
+    const rows = await this.prisma.category.findMany({ orderBy: { name: 'asc' }, include: { _count: { select: { products: true } } } });
+    return rows.map((c) => toAdminCategory(c, c._count.products));
+  }
+
+  async updateCategory(id: string, { sizeGuide, ...fields }: UpdateCategory, actorId: string): Promise<AdminCategory> {
+    const before = await this.prisma.category.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('No such category');
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const c = await tx.category.update({
+        where: { id },
+        data: { ...fields, ...(sizeGuide !== undefined && { sizeGuide: sizeGuide ?? Prisma.DbNull }) },
+        include: { _count: { select: { products: true } } },
+      });
+      const changes = diffChanges(
+        { name: before.name, description: before.description, sizeGuide: before.sizeGuide },
+        { ...fields, ...(sizeGuide !== undefined && { sizeGuide }) },
+      );
+      if (Object.keys(changes).length > 0) {
+        await this.audit.record(tx, {
+          actorId,
+          action: 'category.update',
+          entityType: 'category',
+          entityId: id,
+          summary: `${c.name}: ${describeChanges(changes, CATEGORY_LABELS)}`,
+          changes,
+        });
+      }
+      return c;
+    });
+    return toAdminCategory(updated, updated._count.products);
   }
 
   // Variant events are filed under their PRODUCT, so the product's history shows them:
@@ -240,9 +278,24 @@ const PRODUCT_LABELS = {
   slug: 'slug',
   status: ['status', (v: unknown) => String(v).toLowerCase()],
   hsnCode: ['HSN code', (v: unknown) => String(v) || 'none'],
+  fitNote: ['fit note', (v: unknown) => (typeof v === 'string' && v ? `"${v}"` : 'none')],
   gstRate: ['GST rate', (v: unknown) => `${String(v)}%`],
   images: ['photos', (v: unknown) => String(Array.isArray(v) ? v.length : 0)],
 } satisfies Parameters<typeof describeChanges>[1];
+const CATEGORY_LABELS = {
+  name: 'name',
+  description: ['description', () => 'changed'],
+  sizeGuide: ['size guide', (v: unknown) => (v === null ? 'none' : `${(v as SizeGuide).rows.length} sizes`)],
+} satisfies Parameters<typeof describeChanges>[1];
+const toAdminCategory = (c: CategoryRow, productCount: number): AdminCategory => ({
+  id: c.id,
+  name: c.name,
+  slug: c.slug,
+  parentId: c.parentId,
+  productCount,
+  description: c.description,
+  sizeGuide: c.sizeGuide as SizeGuide | null,
+});
 const VARIANT_LABELS = {
   price: ['price', money],
   compareAtPrice: ["'was' price", money],
@@ -270,6 +323,7 @@ const toDetail = (p: DetailRow): AdminProductDetail => ({
   slug: p.slug,
   status: p.status,
   description: p.description,
+  fitNote: p.fitNote,
   categoryId: p.categoryId,
   hsnCode: p.hsnCode,
   gstRate: p.gstRate,

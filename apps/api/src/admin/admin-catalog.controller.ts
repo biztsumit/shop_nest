@@ -4,8 +4,10 @@ import {
   createCategorySchema,
   createProductSchema,
   createVariantSchema,
+  updateCategorySchema,
   updateProductSchema,
   updateVariantSchema,
+  type AdminCategory,
   type AdminProduct,
   type AdminProductDetail,
   type AdminProductListQuery,
@@ -14,6 +16,7 @@ import {
   type CreateProduct,
   type CreateVariant,
   type Page,
+  type UpdateCategory,
   type UpdateProduct,
   type UpdateVariant,
 } from '@shop/shared';
@@ -78,8 +81,23 @@ export class AdminCatalogController {
     return this.catalog.deleteVariant(variantId, admin.id);
   }
 
+  @Get('categories')
+  listCategories(): Promise<AdminCategory[]> {
+    return this.catalog.listCategories();
+  }
+
   @Post('categories')
   createCategory(@CurrentUser() admin: AuthUser, @Body({ schema: createCategorySchema }) body: CreateCategory): Promise<Category> {
     return this.catalog.createCategory(body, admin.id);
+  }
+
+  // Its name, description and size chart
+  @Patch('categories/:id')
+  updateCategory(
+    @CurrentUser() admin: AuthUser,
+    @Param('id', { schema: id }) categoryId: string,
+    @Body({ schema: updateCategorySchema }) body: UpdateCategory,
+  ): Promise<AdminCategory> {
+    return this.catalog.updateCategory(categoryId, body, admin.id);
   }
 }
