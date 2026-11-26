@@ -61,7 +61,8 @@ describe('Demo data (seed)', () => {
     const tee = productDetailSchema.parse(res.body);
     expect(tee.variants).toHaveLength(12);   // 4 sizes × 3 colours
     expect(tee.variants.find((v) => v.sku === 'CCT-NAVY-XL')?.stock).toBe(0);
-    expect(tee.images).toHaveLength(2);
+    // Two photos for every colour, then one each for Black, White and Navy
+    expect(tee.images.map((i) => i.colour)).toEqual([null, null, 'Black', 'White', 'Navy']);
     expect(tee.category?.slug).toBe('t-shirts');
   });
 

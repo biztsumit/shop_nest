@@ -133,7 +133,7 @@ export class CatalogService {
         description: true,
         fitNote: true,
         categoryId: true,
-        images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { url: true, alt: true } },
+        images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { url: true, alt: true, colour: true } },
         variants: {
           orderBy: [{ position: 'asc' }, { id: 'asc' }],
           select: { id: true, sku: true, options: true, price: true, compareAtPrice: true, stock: true },

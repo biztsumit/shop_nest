@@ -280,7 +280,12 @@ const PRODUCT_LABELS = {
   hsnCode: ['HSN code', (v: unknown) => String(v) || 'none'],
   fitNote: ['fit note', (v: unknown) => (typeof v === 'string' && v ? `"${v}"` : 'none')],
   gstRate: ['GST rate', (v: unknown) => `${String(v)}%`],
-  images: ['photos', (v: unknown) => String(Array.isArray(v) ? v.length : 0)],
+  // "photos 3 → 3, 2 by colour": a colour tag added shows up too
+  images: ['photos', (v: unknown) => {
+    const list = Array.isArray(v) ? (v as Array<{ colour?: string | null }>) : [];
+    const tagged = list.filter((i) => i.colour).length;
+    return tagged > 0 ? `${list.length}, ${tagged} by colour` : String(list.length);
+  }],
 } satisfies Parameters<typeof describeChanges>[1];
 const CATEGORY_LABELS = {
   name: 'name',
@@ -331,7 +336,7 @@ const toDetail = (p: DetailRow): AdminProductDetail => ({
   stock: p.stock,
   variantCount: p._count.variants,
   updatedAt: p.updatedAt.toISOString(),
-  images: p.images.map((i) => ({ url: i.url, alt: i.alt })),
+  images: p.images.map((i) => ({ url: i.url, alt: i.alt, colour: i.colour })),
   variants: p.variants.map((v) => ({
     id: v.id,
     options: v.options as Record<string, string>,

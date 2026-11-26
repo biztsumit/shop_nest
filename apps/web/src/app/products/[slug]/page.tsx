@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { Stars } from "@/components/ui/stars";
 import { getProduct, getReviews } from "@/lib/catalog";
 import { plural } from "@/lib/format";
+import { ChoiceProvider } from "./choice";
 import { Gallery } from "./gallery";
 import { PurchasePanel } from "./purchase-panel";
 import { ReviewsSection } from "./reviews-section";
@@ -41,6 +42,7 @@ async function ProductView({ params }: Pick<PageProps<"/products/[slug]">, "para
           )}
         </nav>
 
+        <ChoiceProvider variants={product.variants}>
         <div className="grid gap-8 md:grid-cols-2 md:gap-12">
           <Gallery images={product.images} name={product.name} />
 
@@ -67,6 +69,7 @@ async function ProductView({ params }: Pick<PageProps<"/products/[slug]">, "para
             )}
           </div>
         </div>
+        </ChoiceProvider>
       </div>
 
       <ReviewsSection slug={product.slug} rating={product.rating} firstPage={reviews} />

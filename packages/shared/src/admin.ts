@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { photoColourSchema } from "./photos.js";
 import { gstRateSchema, hsnCodeSchema } from "./invoices.js";
 import { categorySchema, productStatusSchema, slugSchema, variantOptionsSchema } from "./catalog.js";
 import { fitNoteSchema, sizeGuideSchema } from "./size-guide.js";
@@ -13,7 +14,7 @@ import { adminShipmentSchema } from "./shipping.js";
 
 // ---------- Products ----------
 
-const imageInput = z.object({ url: z.url({ protocol: /^https?$/ }), alt: z.string().trim().max(300).default("") });
+const imageInput = z.object({ url: z.url({ protocol: /^https?$/ }), alt: z.string().trim().max(300).default(""), colour: photoColourSchema.default(null) });
 
 export const updateProductSchema = z
   .object({
@@ -79,7 +80,7 @@ export const adminProductDetailSchema = adminProductSchema.omit({ category: true
   categoryId: z.uuid().nullable(),
   hsnCode: z.string(),
   gstRate: z.number(),
-  images: z.array(z.object({ url: z.string(), alt: z.string() })),
+  images: z.array(z.object({ url: z.string(), alt: z.string(), colour: z.string().nullable() })),
   variants: z.array(adminVariantSchema),
 });
 

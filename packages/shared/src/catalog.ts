@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { photoColourSchema } from "./photos.js";
 import { fitNoteSchema, sizeGuideSchema } from "./size-guide.js";
 import { gstRateSchema, hsnCodeSchema } from "./invoices.js";
 import { paiseSchema } from "./money.js";
@@ -74,7 +75,7 @@ export const createProductSchema = z.object({
   // Every product needs at least one variant: it's what is actually bought
   variants: z.array(createVariantSchema).min(1, "add at least one variant").max(100),
   images: z
-    .array(z.object({ url: z.url({ protocol: /^https?$/ }), alt: z.string().trim().max(300).default("") }))
+    .array(z.object({ url: z.url({ protocol: /^https?$/ }), alt: z.string().trim().max(300).default(""), colour: photoColourSchema.default(null) }))
     .max(20)
     .default([]),
 });
@@ -94,6 +95,8 @@ export const categorySchema = z.object({
 });
 
 export const imageSchema = z.object({ url: z.string(), alt: z.string() });
+// A photo on the product page: colour = the colour it shows (null = every colour)
+export const productPhotoSchema = imageSchema.extend({ colour: z.string().nullable() });
 
 // One card in a product list
 export const productSummarySchema = z.object({
@@ -120,7 +123,7 @@ export const productVariantSchema = z.object({
 // The product page
 export const productDetailSchema = productSummarySchema.omit({ image: true }).extend({
   description: z.string(),
-  images: z.array(imageSchema),
+  images: z.array(productPhotoSchema),
   variants: z.array(productVariantSchema),
   rating: ratingSummarySchema,
   fitNote: z.string(),
@@ -135,6 +138,7 @@ export const pageSchema = <T extends z.ZodType>(item: T) =>
 export type Category = z.infer<typeof categorySchema>;
 export type ProductSummary = z.infer<typeof productSummarySchema>;
 export type ProductVariant = z.infer<typeof productVariantSchema>;
+export type ProductPhoto = z.infer<typeof productPhotoSchema>;
 export type ProductDetail = z.infer<typeof productDetailSchema>;
 export type Page<T> = { data: T[]; nextCursor: string | null };
 

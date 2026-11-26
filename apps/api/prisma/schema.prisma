@@ -131,6 +131,7 @@ model ProductImage {
   url       String   @db.VarChar(2000)
   alt       String   @default("") @db.VarChar(300) // what the picture shows, for screen readers
   position  Int      @default(0) // 0 = the main picture
+  colour    String?  @db.VarChar(50) // the colour it shows ("Navy"); null = every colour
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([productId, position])

@@ -1,12 +1,21 @@
 "use client";
 
+import { colourOf, photosFor, type ProductPhoto } from "@shop/shared";
 import { ImageOff } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
+import { useChoice } from "./choice";
+
+// The photos for the colour the shopper has picked: its own first, then the ones that fit every
+// colour. Picking another colour starts again from its first photo.
+export function Gallery({ images, name }: { images: ProductPhoto[]; name: string }) {
+  const colour = colourOf(useChoice().chosen);
+  return <Photos key={colour ?? ""} images={photosFor(images, colour)} name={name} />;
+}
 
 // The big photo, and a row of thumbnails that swap it
-export function Gallery({ images, name }: { images: Array<{ url: string; alt: string }>; name: string }) {
+function Photos({ images, name }: { images: ProductPhoto[]; name: string }) {
   const [current, setCurrent] = useState(0);
   const image = images[current];
 

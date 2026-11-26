@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { MAX_CART_LINES, MAX_QUANTITY, type Cart, type CartLine, type CartProblem, type MergeCart } from '@shop/shared';
+import { MAX_CART_LINES, MAX_QUANTITY, photoFor, type Cart, type CartLine, type CartProblem, type MergeCart } from '@shop/shared';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -15,7 +15,7 @@ const LINE_INCLUDE = {
           slug: true,
           name: true,
           status: true,
-          images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], take: 1, select: { url: true, alt: true } },
+          images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { url: true, alt: true, colour: true } },
         },
       },
     },
@@ -32,6 +32,7 @@ export class CartService {
     const lines = rows.map((row): CartLine => {
       const { variant } = row;
       const { product } = variant;
+      const photo = photoFor(product.images, variant.options as Record<string, string>);   // the colour in the cart
       return {
         variantId: variant.id,
         productId: product.id,
@@ -39,7 +40,7 @@ export class CartService {
         name: product.name,
         options: variant.options as Record<string, string>,
         sku: variant.sku,
-        image: product.images[0] ?? null,
+        image: photo && { url: photo.url, alt: photo.alt },
         unitPrice: variant.price,
         compareAtPrice: variant.compareAtPrice,
         quantity: row.quantity,

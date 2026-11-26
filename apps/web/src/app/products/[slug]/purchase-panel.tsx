@@ -2,7 +2,6 @@
 
 import type { ProductDetail } from "@shop/shared";
 import { Check, Truck } from "lucide-react";
-import { useState } from "react";
 import { DeliveryCheck } from "@/components/delivery-check";
 import { SizeGuideButton } from "@/components/size-guide";
 import { Price } from "@/components/ui/price";
@@ -10,7 +9,8 @@ import { WishlistButton } from "@/components/wishlist-button";
 import { cn } from "@/lib/cn";
 import { AddToCart } from "./add-to-cart";
 import { NotifyMe } from "./notify-me";
-import { choose, findVariant, initialChoice, isAvailable, optionNames, valuesOf } from "./variant-options";
+import { useChoice } from "./choice";
+import { choose, findVariant, isAvailable, optionNames, valuesOf } from "./variant-options";
 
 // "Only 3 left" is honest urgency: shown only when it's true
 const LOW_STOCK = 5;
@@ -18,7 +18,7 @@ const LOW_STOCK = 5;
 // Price, option pickers, stock and the add-to-cart button: everything that changes when the
 // shopper picks a size or colour
 export function PurchasePanel({ product }: { product: ProductDetail }) {
-  const [chosen, setChosen] = useState(() => initialChoice(product.variants));
+  const { chosen, setChosen } = useChoice();
   const variant = findVariant(product.variants, chosen);
   const names = optionNames(product.variants);
 

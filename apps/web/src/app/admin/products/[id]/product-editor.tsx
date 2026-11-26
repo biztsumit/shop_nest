@@ -1,6 +1,6 @@
 "use client";
 
-import { adminProductDetailSchema, categorySchema, IMAGE_UPLOAD_ACCEPT, parseRupees, type AdminProductDetail, type AdminVariant, type ProductStatus } from "@shop/shared";
+import { colourOf, adminProductDetailSchema, categorySchema, IMAGE_UPLOAD_ACCEPT, parseRupees, type AdminProductDetail, type AdminVariant, type ProductStatus } from "@shop/shared";
 import { ExternalLink, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -95,11 +95,16 @@ function Details({ product, categories, onSave }: { product: AdminProductDetail;
   );
 }
 
-function Photos({ product, onSave }: { product: AdminProductDetail; onSave: (images: Array<{ url: string; alt: string }>) => Promise<boolean> }) {
+type Photo = AdminProductDetail["images"][number];
+
+function Photos({ product, onSave }: { product: AdminProductDetail; onSave: (images: Photo[]) => Promise<boolean> }) {
   const [url, setUrl] = useState("");
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const toast = useToast();
-  const change = (images: Array<{ url: string; alt: string }>) => onSave(images);
+  const change = (images: Photo[]) => onSave(images);
+  // The product's colours: a photo can be tagged with one, so picking that colour shows it
+  const colours = [...new Set(product.variants.map((v) => colourOf(v.options)).filter((c): c is string => c !== null))];
+  const tagging = colours.length > 1 || product.images.some((img) => img.colour);
 
   const upload = async (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
@@ -108,7 +113,7 @@ function Photos({ product, onSave }: { product: AdminProductDetail; onSave: (ima
     setUploading({ done: 0, total: files.length });
     try {
       const photos = await uploadImages(files, (done) => setUploading({ done, total: files.length }));
-      await change([...product.images, ...photos.map((p) => ({ url: p.secure_url, alt: product.name }))]);
+      await change([...product.images, ...photos.map((p) => ({ url: p.secure_url, alt: product.name, colour: null }))]);
     } catch (err) {
       toast.show(err instanceof ImageUploadError ? err.message : errorMessage(err), "error");
     } finally {
@@ -118,7 +123,10 @@ function Photos({ product, onSave }: { product: AdminProductDetail; onSave: (ima
 
   return (
     <Card className="flex flex-col gap-4 p-5">
-      <h2 className="font-semibold">Photos <span className="text-sm font-normal text-muted">(the first is the main one)</span></h2>
+      <div className="flex flex-col gap-1">
+        <h2 className="font-semibold">Photos <span className="text-sm font-normal text-muted">(the first is the main one)</span></h2>
+        {tagging && <p className="text-sm text-muted">Tag a photo with a colour and shoppers see it when they pick that colour. Untagged photos show for every colour.</p>}
+      </div>
       {product.images.length > 0 && (
         <ul className="flex flex-wrap gap-3">
           {product.images.map((img, i) => (
@@ -130,6 +138,18 @@ function Photos({ product, onSave }: { product: AdminProductDetail; onSave: (ima
               </button>
               {i > 0 && (
                 <button type="button" onClick={() => change([img, ...product.images.filter((_, j) => j !== i)])} className="mt-1 block w-24 text-center text-xs text-brand-text hover:underline">Make main</button>
+              )}
+              {tagging && (
+                <select
+                  aria-label={`Colour of photo ${i + 1}`}
+                  value={img.colour ?? ""}
+                  onChange={(e) => change(product.images.map((p, j) => (j === i ? { ...p, colour: e.target.value || null } : p)))}
+                  className="mt-1 block w-24 rounded border border-line bg-surface px-1 py-0.5 text-xs"
+                >
+                  <option value="">Every colour</option>
+                  {/* A tag whose colour no variant has any more stays visible, so it can be changed */}
+                  {[...colours, ...(img.colour && !colours.includes(img.colour) ? [img.colour] : [])].map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
               )}
             </li>
           ))}
@@ -148,7 +168,7 @@ function Photos({ product, onSave }: { product: AdminProductDetail; onSave: (ima
         className="flex gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (url && (await change([...product.images, { url, alt: product.name }]))) setUrl("");
+          if (url && (await change([...product.images, { url, alt: product.name, colour: null }]))) setUrl("");
         }}
       >
         <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="…or paste a photo URL" aria-label="Photo URL" className={cn(inputStyles, "h-10 max-w-md")} />

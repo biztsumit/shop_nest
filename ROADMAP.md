@@ -65,7 +65,7 @@ Built one step at a time. Each step: working code, tests, and what's new explain
 
 ## Phase 13: Helping people buy
 - [x] 13.1 Size guide (a chart per category, shown on the product page; a category without one uses its parent's; the picked size highlighted; written by the admin as simple text with a live preview on a new Categories page) and fit notes per product ("Runs small: we suggest a size up"); the demo shop has charts for tops, jeans and shoes
-- [ ] 13.2 Photos per colour: picking a colour shows its photos
+- [x] 13.2 Photos per colour: picking a colour shows its photos (the admin tags a photo with one of the product's colours; untagged photos show for every colour); the cart and orders show the photo of the colour bought
 - [ ] 13.3 Recommendations: "You may also like" (same category, similar price) and "Recently viewed", with no tracking service
 - [ ] 13.4 GSTIN at checkout: business buyers' invoices carry their GSTIN (input tax credit)
 

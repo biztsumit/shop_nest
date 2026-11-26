@@ -11,6 +11,7 @@ import {
   type Shipment,
   codUnavailableReason,
   computeTotals,
+  photoFor,
   STORE_CREDIT_NOT_WITH_COD,
   type Order,
   type Return,
@@ -180,7 +181,7 @@ export class OrdersService {
       include: {
         variant: {
           include: {
-            product: { select: { slug: true, name: true, hsnCode: true, gstRate: true, images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], take: 1, select: { url: true } } } },
+            product: { select: { slug: true, name: true, hsnCode: true, gstRate: true, images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { url: true, colour: true } } } },
           },
         },
       },
@@ -225,7 +226,7 @@ export class OrdersService {
         productName: line.variant.product.name,
         options: line.variant.options ?? {},
         sku: line.variant.sku,
-        imageUrl: line.variant.product.images[0]?.url ?? null,
+        imageUrl: photoFor(line.variant.product.images, (line.variant.options ?? {}) as Record<string, string>)?.url ?? null,
         unitPrice: prices.get(line.variantId)!,
         quantity: line.quantity,
         lineTotal: prices.get(line.variantId)! * line.quantity,
@@ -286,7 +287,7 @@ export class OrdersService {
   ): Promise<{ id: string; number: string }> {
     const variants = await tx.productVariant.findMany({
       where: { id: { in: input.lines.map((l) => l.variantId) } },
-      include: { product: { select: { slug: true, name: true, hsnCode: true, gstRate: true, images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], take: 1, select: { url: true } } } } },
+      include: { product: { select: { slug: true, name: true, hsnCode: true, gstRate: true, images: { orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { url: true, colour: true } } } } },
     });
     const total = input.lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0);
     const now = new Date();
@@ -315,7 +316,7 @@ export class OrdersService {
           productName: variant.product.name,
           options: line.options,
           sku: variant.sku,
-          imageUrl: variant.product.images[0]?.url ?? null,
+          imageUrl: photoFor(variant.product.images, line.options)?.url ?? null,
           unitPrice: line.unitPrice,
           quantity: line.quantity,
           lineTotal: line.unitPrice * line.quantity,

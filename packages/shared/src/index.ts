@@ -26,3 +26,4 @@ export * from "./store-credit.js";
 export * from "./delivery.js";
 export * from "./shipping.js";
 export * from "./search.js";
+export * from "./photos.js";

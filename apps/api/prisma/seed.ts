@@ -223,7 +223,15 @@ const buildProducts = () =>
           stock: soldOut ? 0 : 3 + stableNumber(`${slug}${optionsKey(options)}`, 25),
         };
       }),
-      images: [1, 2].map((n) => ({ url: `https://picsum.photos/seed/${slug}-${n}/800/800`, alt: `${p.name}, photo ${n}` })),
+      // Two photos for every colour, and one per colour when there's a choice of colours
+      images: [
+        ...[1, 2].map((n) => ({ url: `https://picsum.photos/seed/${slug}-${n}/800/800`, alt: `${p.name}, photo ${n}`, colour: null })),
+        ...((p.options?.colour?.length ?? 0) > 1 ? p.options!.colour! : []).map((colour) => ({
+          url: `https://picsum.photos/seed/${slug}-${slugify(colour)}/800/800`,
+          alt: `${p.name} in ${colour}`,
+          colour,
+        })),
+      ],
     });
   });
 
