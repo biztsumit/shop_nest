@@ -13,6 +13,7 @@ import {
   type ProductSummary,
   type Vocabulary,
   sizeGuideSchema,
+  SIMILAR_PRODUCTS,
   type SizeGuide,
 } from '@shop/shared';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -154,6 +155,47 @@ export class CatalogService {
       fitNote: product.fitNote,
       sizeGuide: await this.sizeGuideFor(product.categoryId),
     };
+  }
+
+  // "You may also like": in-stock products from the same category first, then from the rest of
+  // its family (the parent category and everything under it: other Clothing for a tee), each
+  // closest in price first. A product without a category has no family: nothing to suggest.
+  async similar(slug: string): Promise<ProductSummary[]> {
+    const me = await this.prisma.product.findFirst({
+      where: { slug, status: 'ACTIVE' },
+      select: { id: true, price: true, categoryId: true, category: { select: { parentId: true } } },
+    });
+    if (!me) throw new NotFoundException('That product is not available');
+    if (!me.categoryId) return [];
+    const family = me.category?.parentId ?? me.categoryId;
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      WITH RECURSIVE family AS (
+        SELECT id FROM categories WHERE id = ${family}::uuid
+        UNION
+        SELECT c.id FROM categories c JOIN family f ON c.parent_id = f.id
+      )
+      SELECT p.id::text FROM products p
+      WHERE p.status = 'ACTIVE' AND p.stock > 0 AND p.id <> ${me.id}::uuid
+        AND p.category_id IN (SELECT id FROM family)
+      ORDER BY (p.category_id = ${me.categoryId}::uuid) DESC, abs(p.price - ${me.price}), p.id
+      LIMIT ${SIMILAR_PRODUCTS}`;
+    return this.summariesInOrder(rows.map((r) => r.id), 'id');
+  }
+
+  // Product cards for a list of slugs ("Recently viewed"), in the order asked. Products no longer
+  // on sale (or never there) are simply left out.
+  lookup(slugs: string[]): Promise<ProductSummary[]> {
+    return this.summariesInOrder(slugs, 'slug');
+  }
+
+  private async summariesInOrder(keys: string[], by: 'id' | 'slug'): Promise<ProductSummary[]> {
+    if (keys.length === 0) return [];
+    const rows = await this.prisma.product.findMany({ where: { [by]: { in: keys }, status: 'ACTIVE' }, select: summarySelect });
+    const found = new Map(rows.map((r) => [r[by], r]));
+    return keys.flatMap((key) => {
+      const row = found.get(key);
+      return row ? [toSummary(row)] : [];
+    });
   }
 
   // The size chart of a category, or of the nearest category above it that has one

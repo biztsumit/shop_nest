@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ProductCard, ProductGrid, ProductGridSkeleton } from "@/components/product-card";
+import { RecentlyViewed } from "@/components/recently-viewed";
 import { buttonStyles } from "@/components/ui/button";
 import { getCategories, getProducts } from "@/lib/catalog";
 import { site } from "@/lib/site";
@@ -63,6 +64,9 @@ export default function HomePage() {
           <NewArrivals />
         </Suspense>
       </section>
+
+      {/* Only for someone who has looked at products in this browser */}
+      <RecentlyViewed />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { Controller, Get, Header, Param, Query } from '@nestjs/common';
 import {
   productFacetQuerySchema,
   productListQuerySchema,
+  productLookupQuerySchema,
   productSuggestQuerySchema,
   slugSchema,
   type Category,
@@ -9,7 +10,9 @@ import {
   type ProductFacets,
   type ProductDetail,
   type ProductListQuery,
+  type ProductLookupQuery,
   type ProductPage,
+  type ProductSummary,
   type ProductSuggestQuery,
   type ProductSuggestions,
 } from '@shop/shared';
@@ -53,6 +56,21 @@ export class CatalogController {
   @Header('Cache-Control', PUBLIC_CACHE)
   facets(@Query({ schema: productFacetQuerySchema }) query: ProductFacetQuery): Promise<ProductFacets> {
     return this.catalog.facets(query);
+  }
+
+  // GET /api/products/lookup?slugs=classic-tee,zip-up-hoodie: those products' cards, in that
+  // order ("Recently viewed": the list itself lives in the shopper's browser). Before products/:slug.
+  @Get('products/lookup')
+  @Header('Cache-Control', PUBLIC_CACHE)
+  lookup(@Query({ schema: productLookupQuerySchema }) { slugs }: ProductLookupQuery): Promise<ProductSummary[]> {
+    return this.catalog.lookup(slugs);
+  }
+
+  // GET /api/products/classic-tee/similar: "You may also like"
+  @Get('products/:slug/similar')
+  @Header('Cache-Control', PUBLIC_CACHE)
+  similar(@Param('slug', { schema: slugSchema }) slug: string): Promise<ProductSummary[]> {
+    return this.catalog.similar(slug);
   }
 
   // GET /api/products/classic-tee

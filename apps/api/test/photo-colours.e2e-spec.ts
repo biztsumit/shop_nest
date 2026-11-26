@@ -68,6 +68,6 @@ describe('Photos per colour (e2e)', () => {
       name: 'Plain Tee', slug: 'plain-tee', variants: [{ options: { size: 'M' }, price: 49900, stock: 5 }],
     }).expect(201)).body);
     const res = await boss.as('patch', `/admin/products/${created.id}`, { images: [photo('long', 'x'.repeat(51))] }).expect(422);
-    expect(problemSchema.parse(res.body).errors[0]!.path).toBe('images.0.colour');
+    expect(problemSchema.parse(res.body).errors?.[0]?.path).toBe('images.0.colour');
   });
 });

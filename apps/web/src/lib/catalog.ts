@@ -10,12 +10,14 @@ import {
   productDetailSchema,
   productFacetsSchema,
   productPageSchema,
+  productSummarySchema,
   reviewSchema,
   type Category,
   type Page,
   type ProductDetail,
   type ProductFacets,
   type ProductPage,
+  type ProductSummary,
   type Review,
 } from "@shop/shared";
 import { cacheLife, cacheTag } from "next/cache";
@@ -95,6 +97,14 @@ export const getProduct = async (slug: string): Promise<ProductDetail | null> =>
   cacheLife("minutes");
   cacheTag("products", `product:${slug}`);
   return getJson(`/products/${encodeURIComponent(slug)}`, productDetailSchema);
+};
+
+// "You may also like": a few products from the same category, close in price
+export const getSimilar = async (slug: string): Promise<ProductSummary[]> => {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("products", `product:${slug}`);
+  return (await getJson(`/products/${encodeURIComponent(slug)}/similar`, productSummarySchema.array())) ?? [];
 };
 
 export const getCategories = async (): Promise<Category[]> => {

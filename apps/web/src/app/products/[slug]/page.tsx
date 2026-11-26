@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { ProductCard, ProductGrid } from "@/components/product-card";
+import { RecentlyViewed } from "@/components/recently-viewed";
 import { Stars } from "@/components/ui/stars";
-import { getProduct, getReviews } from "@/lib/catalog";
+import { getProduct, getReviews, getSimilar } from "@/lib/catalog";
 import { plural } from "@/lib/format";
 import { ChoiceProvider } from "./choice";
 import { Gallery } from "./gallery";
@@ -73,7 +75,26 @@ async function ProductView({ params }: Pick<PageProps<"/products/[slug]">, "para
       </div>
 
       <ReviewsSection slug={product.slug} rating={product.rating} firstPage={reviews} />
+
+      <Suspense fallback={null}>
+        <YouMayAlsoLike slug={product.slug} />
+      </Suspense>
+      <RecentlyViewed current={product.slug} />
     </div>
+  );
+}
+
+// Streams in after the product: same category first, close in price; nothing to show, no section
+async function YouMayAlsoLike({ slug }: { slug: string }) {
+  const similar = await getSimilar(slug);
+  if (similar.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-5" aria-labelledby="you-may-also-like">
+      <h2 id="you-may-also-like" className="text-2xl font-semibold tracking-tight">You may also like</h2>
+      <ProductGrid>
+        {similar.map((p) => <ProductCard key={p.id} product={p} />)}
+      </ProductGrid>
+    </section>
   );
 }
 
