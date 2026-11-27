@@ -324,6 +324,10 @@ model Order {
   // Taken from the shopper's store credit when the order is placed, given back if it expires
   // or is cancelled unpaid.
   storeCreditUsed    Int                @default(0) @map("store_credit_used")
+  // Bought for a business: its GSTIN and legal name, for its invoice (input tax credit). Both or
+  // neither (CHECK orders_business_complete)
+  buyerGstin         String?            @map("buyer_gstin") @db.VarChar(15)
+  buyerBusinessName  String?            @map("buyer_business_name") @db.VarChar(200)
   // Pay before this, or the order expires and its stock goes back on sale
   expiresAt          DateTime?          @map("expires_at") @db.Timestamptz(3)
   paidAt             DateTime?          @map("paid_at") @db.Timestamptz(3)

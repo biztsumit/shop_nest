@@ -92,9 +92,11 @@ export class InvoicesService {
       orderDate: order.createdAt.toISOString(),
       paymentMethod: order.paymentMethod,
       seller,
+      // A business buyer is named as the business, with its GSTIN; the person it's delivered to after
       buyer: {
-        name: address.fullName,
-        address: [address.line1, address.line2, `${address.city} ${address.pincode}`].filter(Boolean),
+        name: order.buyerBusinessName ?? address.fullName,
+        gstin: order.buyerGstin,
+        address: [...(order.buyerGstin ? [`Attn: ${address.fullName}`] : []), address.line1, address.line2, `${address.city} ${address.pincode}`].filter(Boolean),
         state: address.state,
         stateCode: buyerStateCode,
       },

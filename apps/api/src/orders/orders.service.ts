@@ -11,6 +11,8 @@ import {
   type Shipment,
   codUnavailableReason,
   computeTotals,
+  gstinStateProblem,
+  type LastBusiness,
   photoFor,
   STORE_CREDIT_NOT_WITH_COD,
   type Order,
@@ -106,6 +108,8 @@ export class OrdersService {
     const requestHash = sha256(JSON.stringify([
       input.addressId, input.couponCode, input.expectedTotal ?? null, ...(input.paymentMethod === 'COD' ? ['COD'] : []),
       ...(input.useStoreCredit ? ['STORE_CREDIT'] : []),
+      // (And the business, only when there is one)
+      ...(input.business ? ['GST', input.business.gstin, input.business.name] : []),
     ]));
 
     const earlier = await this.findByKey(userId, idempotencyKey);
@@ -157,6 +161,8 @@ export class OrdersService {
     const cod = input.paymentMethod === 'COD';
     // Checked first (cheap); the order-total limit is checked once the total is known
     if (cod && !(await this.emailVerified(userId, tx))) throw refuseCod(codUnavailableReason(0, false)!);
+    const gstProblem = input.business && gstinStateProblem(input.business.gstin, address.state);
+    if (gstProblem) throw new ValidationFailedException([{ path: 'business.gstin', message: gstProblem }]);
 
     // FIRST, claim the idempotency key: inserting the order row is what a duplicate request
     // collides with (see place()). Totals are filled in at the end, once they're known.
@@ -170,7 +176,11 @@ export class OrdersService {
       pincode: address.pincode,
     };
     const order = await tx.order.create({
-      data: { userId, idempotencyKey, requestHash, shippingAddress, subtotal: 0, shippingFee: 0, total: 0 },
+      data: {
+        userId, idempotencyKey, requestHash, shippingAddress, subtotal: 0, shippingFee: 0, total: 0,
+        buyerGstin: input.business?.gstin ?? null,
+        buyerBusinessName: input.business?.name ?? null,
+      },
     });
 
     const lines = await tx.cartItem.findMany({
@@ -283,7 +293,7 @@ export class OrdersService {
   // Delivery is free. `key` (from the return) makes it once per exchange.
   async placeReplacement(
     tx: Prisma.TransactionClient,
-    input: { userId: string; shippingAddress: OrderAddress; key: string; lines: Array<{ variantId: string; quantity: number; unitPrice: number; options: Record<string, string> }> },
+    input: { userId: string; shippingAddress: OrderAddress; business: Order['business']; key: string; lines: Array<{ variantId: string; quantity: number; unitPrice: number; options: Record<string, string> }> },
   ): Promise<{ id: string; number: string }> {
     const variants = await tx.productVariant.findMany({
       where: { id: { in: input.lines.map((l) => l.variantId) } },
@@ -297,6 +307,9 @@ export class OrdersService {
         idempotencyKey: input.key,
         requestHash: sha256(input.key),
         shippingAddress: input.shippingAddress,
+        // Bought for a business: so is its replacement, invoiced to the same GSTIN
+        buyerGstin: input.business?.gstin ?? null,
+        buyerBusinessName: input.business?.name ?? null,
         subtotal: total,
         shippingFee: 0,
         total,
@@ -343,6 +356,16 @@ export class OrdersService {
     });
     const page = rows.slice(0, limit);
     return { data: page.map(toSummary), nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null };
+  }
+
+  // The GSTIN on the shopper's latest business order, for checkout to fill in again
+  async lastBusiness(userId: string): Promise<LastBusiness> {
+    const order = await this.prisma.order.findFirst({
+      where: { userId, buyerGstin: { not: null } },
+      orderBy: { createdAt: 'desc' },
+      select: { buyerGstin: true, buyerBusinessName: true },
+    });
+    return { business: order ? { gstin: order.buyerGstin!, name: order.buyerBusinessName! } : null };
   }
 
   async get(userId: string, number: string): Promise<Order> {
@@ -493,6 +516,7 @@ export const toOrder = (o: OrderWithItems): Order => ({
   creditNotes: o.creditNotes.map((n) => ({ number: n.number, amount: n.amount, issuedAt: n.issuedAt.toISOString() })),
   returns: o.returns.map(toReturn),
   exchangeFor: o.replacementFor?.number ?? null,
+  business: o.buyerGstin ? { gstin: o.buyerGstin, name: o.buyerBusinessName! } : null,
 });
 
 export const toReturn = (r: ReturnRow): Return => ({

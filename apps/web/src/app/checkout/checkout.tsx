@@ -1,7 +1,10 @@
 "use client";
 
-import { addressSchema, COD_FEE, formatPrice, orderSchema, quoteResultSchema, STORE_CREDIT_NOT_WITH_COD, type Address, type PaymentMethod, type QuoteResult } from "@shop/shared";
-import { Banknote, Check, CreditCard, ImageOff, Lock, Plus, ShoppingBag, Tag, Wallet } from "lucide-react";
+import {
+  addressSchema, businessBuyerSchema, COD_FEE, formatPrice, gstinSchema, gstinStateProblem, lastBusinessSchema, orderSchema, quoteResultSchema,
+  STORE_CREDIT_NOT_WITH_COD, type Address, type PaymentMethod, type QuoteResult,
+} from "@shop/shared";
+import { Banknote, Building2, Check, CreditCard, ImageOff, Lock, Plus, ShoppingBag, Tag, Wallet } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,6 +15,7 @@ import { DeliveryAnswer, useDeliveryEstimate } from "@/components/delivery-check
 import { Button, buttonStyles } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { TextField } from "@/components/ui/field";
 import { inputStyles } from "@/components/ui/input-styles";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiRequestError, errorMessage } from "@/lib/client-api";
@@ -36,6 +40,11 @@ export function Checkout() {
   const [useCredit, setUseCredit] = useState(true);
   const useStoreCredit = useCredit && method === "ONLINE";
   const [quote, setQuote] = useState<QuoteResult | null>(null);
+  // Buying for a business: its GSTIN and name go on the invoice (filled in from the last time)
+  const [forBusiness, setForBusiness] = useState(false);
+  const [gstin, setGstin] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [showBusinessErrors, setShowBusinessErrors] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One Idempotency-Key per checkout ATTEMPT (this address + coupon + total): pressing "Place
@@ -49,6 +58,15 @@ export function Checkout() {
       setAddressId((current) => current ?? list.find((a) => a.isDefault)?.id ?? list[0]?.id ?? null);
       if (list.length === 0) setAdding(true);
     });
+    void api("/orders/last-business")
+      .then((body) => {
+        const { business } = lastBusinessSchema.parse(body);
+        if (business) {
+          setGstin(business.gstin);
+          setBusinessName(business.name);
+        }
+      })
+      .catch(() => {});   // only a convenience
   }, []);
 
   const loadQuote = useCallback(async (code: string | null) => {
@@ -89,19 +107,37 @@ export function Checkout() {
 
   const address = addresses?.find((a) => a.id === addressId);
 
+  // The business, checked like the API does: a valid GSTIN, from the delivery address's state
+  const checkedBusiness = forBusiness ? businessBuyerSchema.safeParse({ gstin, name: businessName }) : null;
+  const business = checkedBusiness?.success ? checkedBusiness.data : null;
+  const typedGstin = gstin.replace(/\s+/g, "");
+  // While typing, a GSTIN is only checked once it's 15 characters long; after "Continue to
+  // payment" was pressed, every problem shows, so the shopper always sees what's missing
+  const gstinError = !forBusiness
+    ? null
+    : typedGstin.length === 0
+      ? (showBusinessErrors ? "Enter your business's GSTIN." : null)
+      : typedGstin.length < 15 && !showBusinessErrors
+        ? null
+        : !gstinSchema.safeParse(gstin).success
+          ? "That isn't a valid GSTIN: check it for typos."
+          : address ? gstinStateProblem(typedGstin.toUpperCase(), address.state) : null;
+  const businessNameError = forBusiness && showBusinessErrors && !businessName.trim() ? "Enter the business name, as registered for GST." : null;
+  const businessReady = !forBusiness || (business !== null && (address ? gstinStateProblem(business.gstin, address.state) : null) === null);
+
   const place = async () => {
     if (!address || !quote) return;
     setPlacing(true);
     setError(null);
     const withCredit = quote.storeCredit.applied > 0;
-    const attempt = `${address.id}|${quote.couponCode ?? ""}|${quote.paymentMethod}|${quote.total}|${withCredit}`;
+    const attempt = `${address.id}|${quote.couponCode ?? ""}|${quote.paymentMethod}|${quote.total}|${withCredit}|${business ? `${business.gstin}|${business.name}` : ""}`;
     if (!keys.current.has(attempt)) keys.current.set(attempt, crypto.randomUUID());
     let number: string;
     try {
       const order = orderSchema.parse(await api("/orders", {
         method: "POST",
         headers: { "Idempotency-Key": keys.current.get(attempt)! },
-        body: { addressId: address.id, couponCode: quote.couponCode, paymentMethod: quote.paymentMethod, expectedTotal: quote.total, useStoreCredit: withCredit },
+        body: { addressId: address.id, couponCode: quote.couponCode, paymentMethod: quote.paymentMethod, expectedTotal: quote.total, useStoreCredit: withCredit, business },
       }));
       number = order.number;
       // Store credit paid for all of it: it's paid already
@@ -227,10 +263,31 @@ export function Checkout() {
                 </div>
               )}
               <CouponBox applied={quote?.couponCode ?? null} onApply={async (code) => { await loadQuote(code); setCoupon(code); }} onRemove={() => setCoupon(null)} />
+              <div className="flex flex-col gap-4 rounded-xl border border-line p-4">
+                <label className="flex cursor-pointer gap-3">
+                  <input type="checkbox" checked={forBusiness} onChange={(e) => setForBusiness(e.target.checked)} className="mt-1 accent-brand" />
+                  <Building2 className="mt-0.5 size-5 shrink-0 text-muted" aria-hidden />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-medium">I need a GST invoice for my business</span>
+                    <span className="text-sm text-muted">Your GSTIN goes on the invoice, so you can claim the GST back as input tax credit.</span>
+                  </span>
+                </label>
+                {forBusiness && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField label="GSTIN" value={gstin} onChange={(e) => setGstin(e.target.value)} maxLength={20} autoComplete="off" placeholder="e.g. 29ABCDE1234F1Z5" className="uppercase placeholder:normal-case" error={gstinError ?? undefined} />
+                    <TextField label="Business name (as registered for GST)" value={businessName} onChange={(e) => setBusinessName(e.target.value)} maxLength={200} autoComplete="organization" error={businessNameError ?? undefined} />
+                  </div>
+                )}
+              </div>
               {error && <p role="alert" className="text-sm text-danger">{error}</p>}
               <div className="flex gap-3">
                 <Button variant="ghost" onClick={() => setStep(0)}>Back</Button>
-                <Button size="lg" disabled={!cart?.canCheckout || !quote} onClick={() => { setError(null); setStep(2); }}>Continue to payment</Button>
+                <Button size="lg" disabled={!cart?.canCheckout || !quote} onClick={() => {
+                  // Something's missing from the business details: say what, under each field
+                  if (!businessReady) return setShowBusinessErrors(true);
+                  setError(null);
+                  setStep(2);
+                }}>Continue to payment</Button>
               </div>
             </Card>
           )}
@@ -304,6 +361,7 @@ export function Checkout() {
               </>
             )}
             <p className="text-xs text-muted">Prices include GST.</p>
+            {business && <p className="text-xs text-muted">GST invoice for <span className="font-medium text-fg">{business.name}</span>, GSTIN {business.gstin}</p>}
           </Card>
         </aside>
       </div>

@@ -53,6 +53,29 @@ export const gstinCheckChar = (first14: string): string => {
 export const isValidGstin = (gstin: string): boolean =>
   /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin) && stateOfGstin(gstin) !== null && gstinCheckChar(gstin.slice(0, 14)) === gstin[14];
 
+// ---------- Business buyers ----------
+
+// A business buying for its work gives its GSTIN at checkout: its invoice then names the business
+// and its GSTIN, so it can claim back the GST it paid (input tax credit). Typed in any case,
+// with spaces; kept in capitals.
+export const gstinSchema = z
+  .string()
+  .transform((s) => s.replace(/\s+/g, "").toUpperCase())
+  .refine(isValidGstin, "isn't a valid GSTIN: check it for typos (15 characters, like 29ABCDE1234F1Z5)");
+
+export const businessBuyerSchema = z.object({
+  gstin: gstinSchema,
+  name: z.string().trim().min(1, "is required").max(200),   // the business's legal name, as registered for GST
+});
+export type BusinessBuyer = z.infer<typeof businessBuyerSchema>;
+
+// The place of supply is where the parcel is delivered. A business can only claim the tax credit
+// on an invoice for its own state, so its GSTIN must be from the delivery address's state.
+export const gstinStateProblem = (gstin: string, deliveryState: string): string | null => {
+  const state = stateOfGstin(gstin);
+  return state === deliveryState ? null : `This GSTIN is registered in ${state}. Choose a delivery address in ${state} to claim the tax credit, or leave the GSTIN out.`;
+};
+
 // ---------- Numbers and dates ----------
 
 const IST = 5.5 * 60 * 60 * 1000;
@@ -191,7 +214,9 @@ export const invoiceSchema = z.object({
   orderDate: z.string(),
   paymentMethod: z.enum(["ONLINE", "COD"]),
   seller: z.object({ legalName: z.string(), gstin: z.string(), address: z.string(), state: z.string(), stateCode: z.string() }),
-  buyer: z.object({ name: z.string(), address: z.array(z.string()), state: z.string(), stateCode: z.string() }),
+  // A business buyer: name = the business, and its GSTIN (null for a shopper buying for themselves;
+  // invoices issued before GSTINs were asked for have none)
+  buyer: z.object({ name: z.string(), gstin: z.string().nullable().default(null), address: z.array(z.string()), state: z.string(), stateCode: z.string() }),
   interState: z.boolean(),
   lines: z.array(invoiceLineSchema),
   totals: invoiceTotalsSchema,

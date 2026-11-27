@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { addressSchema } from "./address.js";
 import { creditNoteSummarySchema } from "./credit-notes.js";
+import { businessBuyerSchema } from "./invoices.js";
 import { returnSchema } from "./returns.js";
 import { shipmentSchema } from "./shipping.js";
 
@@ -75,7 +76,12 @@ export const placeOrderSchema = z.object({
   // Pay what it can with the shopper's store credit (online payment only); the rest is paid
   // online. If it covers everything, the order is paid at once.
   useStoreCredit: z.boolean().default(false),
+  // Buying for a business: its GSTIN and name go on the invoice (null = a personal purchase)
+  business: businessBuyerSchema.nullable().default(null),
 });
+
+// GET /api/orders/last-business: the GSTIN used on the shopper's latest order, to fill in again
+export const lastBusinessSchema = z.object({ business: z.object({ gstin: z.string(), name: z.string() }).nullable() });
 
 // POST /api/orders/quote: what checkout would cost right now
 export const quoteSchema = z.object({
@@ -156,6 +162,8 @@ export const orderSchema = totalsSchema.extend({
   returns: z.array(returnSchema),
   // A replacement order: the exchange (return number) it sends replacements for
   exchangeFor: z.string().nullable(),
+  // Bought for a business: the GSTIN and name its invoice carries
+  business: z.object({ gstin: z.string(), name: z.string() }).nullable(),
 });
 
 // One row in "My orders"
@@ -178,6 +186,7 @@ export const orderListQuerySchema = z.object({
 export const orderNumberSchema = z.string().regex(/^SN\d{6,}$/, "is not an order number");
 
 export type PlaceOrder = z.infer<typeof placeOrderSchema>;
+export type LastBusiness = z.infer<typeof lastBusinessSchema>;
 export type Quote = z.infer<typeof quoteSchema>;
 export type QuoteResult = z.infer<typeof quoteResultSchema>;
 export type OrderStatus = z.infer<typeof orderStatusSchema>;

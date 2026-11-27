@@ -116,6 +116,11 @@ export function AdminOrderView({ number }: { number: string }) {
           <Card className="flex flex-col gap-2 p-5">
             <h2 className="font-semibold">Ship to</h2>
             <AddressLines address={order.shippingAddress} />
+            {order.business && (
+              <p className="border-t border-line pt-2 text-sm text-muted">
+                Business buyer: <span className="font-medium text-fg">{order.business.name}</span>, GSTIN {order.business.gstin}
+              </p>
+            )}
           </Card>
           <Shipping order={order} onChange={setData} />
           <Card className="p-5">

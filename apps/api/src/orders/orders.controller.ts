@@ -4,6 +4,7 @@ import {
   orderNumberSchema,
   placeOrderSchema,
   quoteSchema,
+  type LastBusiness,
   type Order,
   type OrderListQuery,
   type OrderSummary,
@@ -49,6 +50,13 @@ export class OrdersController {
   @Get()
   list(@CurrentUser() user: AuthUser, @Query({ schema: orderListQuerySchema }) query: OrderListQuery): Promise<Page<OrderSummary>> {
     return this.orders.list(user.id, query.limit, query.cursor);
+  }
+
+  // GET /api/orders/last-business: the GSTIN and business name used last, to fill in at checkout.
+  // Before :number, which would take "last-business" for an order number.
+  @Get('last-business')
+  lastBusiness(@CurrentUser() user: AuthUser): Promise<LastBusiness> {
+    return this.orders.lastBusiness(user.id);
   }
 
   // GET /api/orders/SN000123

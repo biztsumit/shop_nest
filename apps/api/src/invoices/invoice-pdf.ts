@@ -58,6 +58,7 @@ export const renderInvoicePdf = (invoice: Invoice): Promise<Buffer> =>
     y += 10;
     doc.font('Helvetica-Bold').fontSize(9).fillColor(MUTED).text('BILL TO / SHIP TO', left, y);
     doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(invoice.buyer.name, left, y + 13);
+    if (invoice.buyer.gstin) doc.font('Helvetica-Bold').fontSize(9).text(`GSTIN: ${invoice.buyer.gstin}`);
     doc.font('Helvetica').fontSize(9).text([...invoice.buyer.address, `${invoice.buyer.state} (state code ${invoice.buyer.stateCode})`].join('\n'));
     y = doc.y + 16;
 

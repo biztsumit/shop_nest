@@ -53,6 +53,7 @@ export const renderCreditNotePdf = (note: CreditNote): Promise<Buffer> =>
     y += 10;
     doc.font('Helvetica-Bold').fontSize(9).fillColor(MUTED).text('ISSUED TO', left, y);
     doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(note.buyer.name, left, y + 13);
+    if (note.buyer.gstin) doc.font('Helvetica-Bold').fontSize(9).text(`GSTIN: ${note.buyer.gstin}`);
     doc.font('Helvetica').fontSize(9).text([...note.buyer.address, `${note.buyer.state} (state code ${note.buyer.stateCode})`].join('\n'));
     doc.moveDown(0.6).font('Helvetica-Bold').fillColor(MUTED).text('REASON', { continued: true }).font('Helvetica').fillColor(INK).text(`  ${note.reason}`);
     y = doc.y + 16;

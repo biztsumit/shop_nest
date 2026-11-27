@@ -32,7 +32,7 @@ import { ShiprocketClient, type ShiprocketReturnInput } from '../shipping/shipro
 
 // A return with what the emails and the courier need
 const RETURN_DETAILS = {
-  order: { select: { id: true, number: true, userId: true, shippingAddress: true, user: { select: { email: true, name: true } } } },
+  order: { select: { id: true, number: true, userId: true, shippingAddress: true, buyerGstin: true, buyerBusinessName: true, user: { select: { email: true, name: true } } } },
   items: { include: { orderItem: { select: { productName: true, options: true, position: true, variantId: true, sku: true, productSlug: true, hsnCode: true } } } },
   shipments: { where: { cancelledAt: null } },
 } satisfies Prisma.ReturnRequestInclude;
@@ -374,6 +374,7 @@ export class ReturnsService {
         const order = await this.orders.placeReplacement(tx, {
           userId: ret.order.userId,
           shippingAddress: ret.order.shippingAddress as OrderAddress,
+          business: ret.order.buyerGstin ? { gstin: ret.order.buyerGstin, name: ret.order.buyerBusinessName! } : null,
           key: `exchange-${ret.number}`,
           lines: lines.map((l) => ({ ...l, variantId: l.variantId! })),
         });
