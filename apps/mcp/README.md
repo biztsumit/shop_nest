@@ -14,8 +14,20 @@ Claude ──stdin/stdout (MCP)──▶ apps/mcp ──HTTP──▶ apps/api /
 | Tool | What it answers | API |
 |---|---|---|
 | `sales_report` (days: 7, 30 or 90) | net sales, refunds, orders, best sellers, order statuses, low stock, per day; compared with the period before | `GET /admin/reports/sales` |
+| `low_stock` | variants at or under their "warn at" number (the 20 lowest, and the total) | `GET /admin/reports/sales` |
+| `find_orders` (status, search, limit, cursor) | orders, newest first; search by order number or part of an email | `GET /admin/orders` |
+| `get_order` (number) | one order: dates, items, totals, payment, refunds, parcel, returns | `GET /admin/orders/:number` |
+| `search_products` (search, status, limit, cursor) | products with status, category, price, stock and id | `GET /admin/products` |
+| `get_product` (id) | every variant: price, "was" price, stock, "warn at", SKU | `GET /admin/products/:id` |
+| `list_returns` (status, default "open") | returns and exchanges waiting on the shop | `GET /admin/returns` |
+| `recent_activity` (entityType, entityId, limit, cursor) | the audit log: who changed what, when | `GET /admin/audit` |
 
-All tools are read-only for now.
+All tools are read-only. One prompt, **`weekly_summary`** (in Claude Code: type `/` and look
+for shop-nest), asks for a short weekly summary with a to-do list built from these tools.
+
+**Privacy:** customers' emails come out masked (`r***@gmail.com`), and an order's address only
+as city, state and PIN code. Text shoppers wrote (a return note) is quoted and labelled
+"(written by the shopper)", and the server tells the model never to follow instructions in it.
 
 ## Set up
 

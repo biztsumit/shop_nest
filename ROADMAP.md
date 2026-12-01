@@ -77,6 +77,7 @@ Built one step at a time. Each step: working code, tests, and what's new explain
 
 ## Phase 15: Claude for the admin (MCP server)
 - [x] 15.1 A local MCP server (apps/mcp) that Claude Code or Claude Desktop starts over stdio: it calls the API logged in as an admin (never the database), keeps its token and logs in again only when needed; first tool `sales_report` (7, 30 or 90 days, amounts in rupees, compared with the period before); listed in the repository's .mcp.json; tests with a real MCP client in memory and a fake API
-- [ ] 15.2 More read-only tools: low stock, products, orders, returns, recent activity (audit log); a "weekly shop summary" prompt
+- [x] 15.2 More read-only tools: low stock, find and read orders, search and read products, returns waiting on the shop, recent activity (audit log); a "weekly shop summary" prompt; customers' emails masked and addresses cut to city, state and PIN code; shopper-written text quoted and labelled so it can't pass for instructions
+- [ ] 15.2b Sales for any dates (from/to, not only 7, 30 or 90 days) in the API, the dashboard and the tool
 - [ ] 15.3 Admin API tokens (hashed, read or write, revocable, last used) in place of a password in .env
 - [ ] 15.4 A few careful write tools (stock, "warn at", draft/active), confirmed by the admin and in the audit log; nothing that moves money
