@@ -9,13 +9,12 @@ import { createServer } from './server.js';
 // IMPORTANT: stdout belongs to the protocol. Anything else printed there (a console.log) breaks
 // the connection. Logs go to stderr: console.error, which Claude keeps in its MCP log.
 
-const email = process.env.SHOP_ADMIN_EMAIL;
-const password = process.env.SHOP_ADMIN_PASSWORD;
-if (!email || !password) {
-  console.error('shop-nest MCP: set SHOP_ADMIN_EMAIL and SHOP_ADMIN_PASSWORD (copy apps/mcp/.env.example to apps/mcp/.env)');
-  process.exit(1);
-}
-
-const api = new ApiClient({ baseUrl: process.env.SHOP_API_URL ?? 'http://localhost:4000/api', email, password });
+// Missing login details don't stop the server: if it exited, Claude would only show "connection
+// closed". It starts anyway, and every tool answers with what to set up, which Claude passes on.
+const api = new ApiClient({
+  baseUrl: process.env.SHOP_API_URL ?? 'http://localhost:4000/api',
+  email: process.env.SHOP_ADMIN_EMAIL ?? '',
+  password: process.env.SHOP_ADMIN_PASSWORD ?? '',
+});
 await createServer(api).connect(new StdioServerTransport());
 console.error('shop-nest MCP: ready');

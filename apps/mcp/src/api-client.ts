@@ -50,6 +50,12 @@ export class ApiClient {
 
   private async accessToken(): Promise<string> {
     if (this.token && this.now() < this.token.expiresAt - RENEW_EARLY_MS) return this.token.value;
+    if (!this.options.email || !this.options.password) {
+      throw new ApiError(
+        'The shop-nest MCP server has no admin login yet: copy apps/mcp/.env.example to apps/mcp/.env, ' +
+          'fill in SHOP_ADMIN_EMAIL and SHOP_ADMIN_PASSWORD, then reconnect the server (/mcp in Claude Code).',
+      );
+    }
 
     const res = await this.call('/auth/login', {
       method: 'POST',

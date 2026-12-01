@@ -38,8 +38,8 @@ const fakeFetch: typeof fetch = async (input, init) => {
   return answer ? answer() : json(problem(404, 'Not found'), 404);
 };
 
-async function connect(): Promise<Client> {
-  const api = new ApiClient({ baseUrl: 'http://api.test/api', email: 'admin@shop.test', password: 'secret', fetch: fakeFetch, now: () => clock });
+async function connect(login = { email: 'admin@shop.test', password: 'secret' }): Promise<Client> {
+  const api = new ApiClient({ baseUrl: 'http://api.test/api', ...login, fetch: fakeFetch, now: () => clock });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await createServer(api).connect(serverSide);
   const client = new Client({ name: 'test', version: '0' });
@@ -124,6 +124,13 @@ describe('sales_report', () => {
     answers['/auth/login'] = () => json(problem(401, 'Wrong email or password'), 401);
     const result = await (await connect()).callTool({ name: 'sales_report', arguments: { days: 7 } });
     expect(text(result)).toBe("Couldn't log in as admin@shop.test: Wrong email or password (HTTP 401)");
+  });
+
+  it('says how to set it up when there are no login details, without calling the API', async () => {
+    const result = await (await connect({ email: '', password: '' })).callTool({ name: 'sales_report', arguments: { days: 7 } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('copy apps/mcp/.env.example to apps/mcp/.env');
+    expect(requests).toEqual([]);
   });
 
   it("says the API isn't running when it can't be reached", async () => {
