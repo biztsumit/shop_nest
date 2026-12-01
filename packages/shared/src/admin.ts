@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { photoColourSchema } from "./photos.js";
 import { gstRateSchema, hsnCodeSchema } from "./invoices.js";
-import { categorySchema, productStatusSchema, slugSchema, variantOptionsSchema } from "./catalog.js";
+import { categorySchema, lowStockAtSchema, productStatusSchema, slugSchema, variantOptionsSchema } from "./catalog.js";
 import { fitNoteSchema, sizeGuideSchema } from "./size-guide.js";
 import { paiseSchema } from "./money.js";
 import { orderSchema, orderStatusSchema, orderSummarySchema } from "./orders.js";
@@ -39,6 +39,7 @@ export const updateVariantSchema = z
     price: paiseSchema,
     compareAtPrice: paiseSchema.nullable(),
     stock: z.number().int().min(0, "can't be negative"),
+    lowStockAt: lowStockAtSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "send at least one field to change");
@@ -71,6 +72,7 @@ export const adminVariantSchema = z.object({
   price: z.number().int(),
   compareAtPrice: z.number().int().nullable(),
   stock: z.number().int(),
+  lowStockAt: z.number().int(),   // warn when stock is this or lower
 });
 
 // The product editor

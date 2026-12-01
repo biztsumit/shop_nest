@@ -1,0 +1,14 @@
+{
+  // Type-checks everything (source and tests); tsconfig.build.json builds only src/ to dist/
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}

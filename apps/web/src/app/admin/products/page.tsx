@@ -1,14 +1,16 @@
 "use client";
 
 import { adminProductSchema, formatPrice, pageSchema, type AdminProduct, type ProductStatus } from "@shop/shared";
-import { ImageOff, Plus, Search } from "lucide-react";
+import { Download, ImageOff, Plus, Search, Upload } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { inputStyles } from "@/components/ui/input-styles";
-import { api } from "@/lib/client-api";
+import { useToast } from "@/components/ui/toast";
+import { api, errorMessage } from "@/lib/client-api";
+import { downloadFile } from "@/lib/download";
 import { cn } from "@/lib/cn";
 import { useLoad } from "@/lib/use-load";
 import { AdminHeader } from "../admin-shell";
@@ -22,6 +24,19 @@ export default function AdminProductsPage() {
   const query = new URLSearchParams({ limit: "25", ...(search && { search }), ...(status && { status }) });
   const { data, error } = useLoad(`/admin/products?${query}`, productsPage);
   const [more, setMore] = useState<{ rows: AdminProduct[]; cursor: string | null } | null>(null);
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      await downloadFile("/admin/products/export.csv", "products.csv");
+    } catch (err) {
+      toast.show(errorMessage(err), "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // A new search or filter starts again from the first page
   const rows = [...(data?.data ?? []), ...(more?.rows ?? [])];
@@ -34,6 +49,8 @@ export default function AdminProductsPage() {
   return (
     <div>
       <AdminHeader title="Products">
+        <Button variant="secondary" loading={exporting} onClick={exportCsv}><Download className="size-4" aria-hidden /> Export CSV</Button>
+        <Link href="/admin/products/import" className={buttonStyles({ variant: "secondary" })}><Upload className="size-4" aria-hidden /> Import CSV</Link>
         <Link href="/admin/products/new" className={buttonStyles()}><Plus className="size-4" aria-hidden /> New product</Link>
       </AdminHeader>
 

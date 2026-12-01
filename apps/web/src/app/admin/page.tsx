@@ -99,17 +99,23 @@ export default function Dashboard() {
           </div>
 
           <Card className="flex flex-col gap-3 p-5">
-            <h2 className="font-semibold">Running low <span className="text-sm font-normal text-muted">(5 or fewer left)</span></h2>
+            <div className="flex flex-col gap-0.5">
+              <h2 className="font-semibold">Running low {report.lowStockCount > 0 && <span className="text-sm font-normal text-muted">({report.lowStockCount})</span>}</h2>
+              <p className="text-sm text-muted">On sale, and at or under the &quot;warn at&quot; number set on each variant. Admins also get an email.</p>
+            </div>
             {report.lowStock.length === 0 ? <p className="text-sm text-muted">Everything is well stocked.</p> : (
               <ul className="grid gap-2 text-sm sm:grid-cols-2">
                 {report.lowStock.map((v, i) => (
-                  <li key={i} className="flex justify-between gap-3 rounded-lg bg-subtle px-3 py-2">
-                    <span>{v.productName}{Object.keys(v.options).length > 0 && <span className="text-muted"> · {formatOptions(v.options)}</span>}</span>
-                    <span className={cn("font-medium tabular-nums", v.stock === 0 ? "text-danger" : "text-warning")}>{v.stock === 0 ? "Sold out" : `${v.stock} left`}</span>
+                  <li key={i}>
+                    <Link href={`/admin/products/${v.productId}`} className="flex justify-between gap-3 rounded-lg bg-subtle px-3 py-2 hover:bg-line/60">
+                      <span>{v.productName}{Object.keys(v.options).length > 0 && <span className="text-muted"> · {formatOptions(v.options)}</span>}</span>
+                      <span className={cn("font-medium tabular-nums", v.stock === 0 ? "text-danger" : "text-warning")}>{v.stock === 0 ? "Sold out" : `${v.stock} left`}</span>
+                    </Link>
                   </li>
                 ))}
               </ul>
             )}
+            {report.lowStockCount > report.lowStock.length && <p className="text-sm text-muted">…and {report.lowStockCount - report.lowStock.length} more. Export the products CSV to see every variant&apos;s stock.</p>}
           </Card>
         </div>
       )}

@@ -170,6 +170,34 @@ export const backInStockMessage = (to: string, name: string, item: string, price
   text: `Good news, ${name}!\n\n${item} is back in stock, at ${formatPrice(price)}. Popular sizes can sell out again quickly:\n${link}\n`,
 });
 
+// For admins: variants that have fallen to their low-stock number. `items` lists the first
+// few ("Classic Tee (size M, black)": 2 left), `total` says how many there are in all.
+export const lowStockMessage = (to: string, name: string, items: Array<{ item: string; stock: number }>, total: number, link: string): EmailMessage => {
+  const left = (stock: number) => (stock === 0 ? 'sold out' : `${stock} left`);
+  const more = total > items.length ? total - items.length : 0;
+  const subject = total === 1 ? `Running low: ${items[0]?.item ?? 'a product'}` : `Running low: ${total} products`;
+  return {
+    to,
+    subject,
+    html: layout(
+      `Time to restock, ${name}`,
+      `<p>These have fallen to their low-stock warning:</p>
+       <ul>${items.map((i) => `<li><strong>${escape(i.item)}</strong>: ${left(i.stock)}</li>`).join('')}</ul>
+       ${more > 0 ? `<p>…and ${more} more.</p>` : ''}${button(link, 'See the dashboard')}`,
+    ),
+    text: [
+      `Time to restock, ${name}`,
+      '',
+      'These have fallen to their low-stock warning:',
+      ...items.map((i) => `- ${i.item}: ${left(i.stock)}`),
+      ...(more > 0 ? [`...and ${more} more.`] : []),
+      '',
+      link,
+      '',
+    ].join('\n'),
+  };
+};
+
 // "You left something in your cart". A marketing-style email, so it always carries a one-click
 // way to stop them (`unsubscribeLink` works without logging in).
 export const cartReminderMessage = (

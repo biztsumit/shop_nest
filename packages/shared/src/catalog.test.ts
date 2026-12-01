@@ -23,7 +23,7 @@ describe("catalog input rules", () => {
 
   it("fills in sensible defaults", () => {
     const variant = createVariantSchema.parse({ price: 49900 });
-    expect(variant).toEqual({ options: {}, sku: null, price: 49900, compareAtPrice: null, stock: 0 });
+    expect(variant).toEqual({ lowStockAt: 5, options: {}, sku: null, price: 49900, compareAtPrice: null, stock: 0 });
   });
 
   it("a product needs at least one variant, and starts as a draft", () => {

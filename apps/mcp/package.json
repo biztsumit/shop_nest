@@ -1,0 +1,25 @@
+{
+  "name": "@shop/mcp",
+  "version": "0.0.1",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "MCP server: lets an admin ask Claude about the shop (runs on the admin's machine, talks to the API)",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "inspect": "npx @modelcontextprotocol/inspector node --env-file-if-exists=.env dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@shop/shared": "*",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "vitest": "^4.1.12"
+  }
+}

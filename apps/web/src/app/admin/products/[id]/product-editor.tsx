@@ -1,6 +1,6 @@
 "use client";
 
-import { colourOf, adminProductDetailSchema, categorySchema, IMAGE_UPLOAD_ACCEPT, parseRupees, type AdminProductDetail, type AdminVariant, type ProductStatus } from "@shop/shared";
+import { colourOf, adminProductDetailSchema, LOW_STOCK_DEFAULT, categorySchema, IMAGE_UPLOAD_ACCEPT, parseRupees, type AdminProductDetail, type AdminVariant, type ProductStatus } from "@shop/shared";
 import { ExternalLink, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -192,6 +192,7 @@ function Variants({ product, save }: { product: AdminProductDetail; save: (path:
               <th scope="col" className="py-2 pr-3 font-medium">Price ₹</th>
               <th scope="col" className="py-2 pr-3 font-medium">Was ₹</th>
               <th scope="col" className="py-2 pr-3 font-medium">Stock</th>
+              <th scope="col" className="py-2 pr-3 font-medium" title="Admins get an email when stock falls to this or lower">Warn at</th>
               <th scope="col"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -216,18 +217,20 @@ function VariantRow({ variant, save }: { variant: AdminVariant; save: (path: str
   const [was, setWas] = useState(rupees(variant.compareAtPrice));
   const [stock, setStock] = useState(String(variant.stock));
   const [sku, setSku] = useState(variant.sku ?? "");
+  const [warnAt, setWarnAt] = useState(String(variant.lowStockAt));
   const toast = useToast();
-  const changed = price !== rupees(variant.price) || was !== rupees(variant.compareAtPrice) || stock !== String(variant.stock) || sku !== (variant.sku ?? "");
+  const changed = price !== rupees(variant.price) || was !== rupees(variant.compareAtPrice) || stock !== String(variant.stock) || sku !== (variant.sku ?? "") || warnAt !== String(variant.lowStockAt);
+  const low = /^\d+$/.test(stock) && Number(stock) <= variant.lowStockAt;
   const label = formatOptions(variant.options) || "Default";
 
   const submit = () => {
     const p = parseRupees(price);
     const w = was ? parseRupees(was) : null;
-    if (p === null || (was && w === null) || !/^\d+$/.test(stock)) {
-      toast.show("Prices look like 499 or 1,299.50, and stock is a whole number.", "error");
+    if (p === null || (was && w === null) || !/^\d+$/.test(stock) || !/^\d+$/.test(warnAt)) {
+      toast.show("Prices look like 499 or 1,299.50; stock and \"warn at\" are whole numbers.", "error");
       return;
     }
-    void save(`/admin/variants/${variant.id}`, "PATCH", { price: p, compareAtPrice: w, stock: Number(stock), sku: sku || null }, `${label} saved`);
+    void save(`/admin/variants/${variant.id}`, "PATCH", { price: p, compareAtPrice: w, stock: Number(stock), sku: sku || null, lowStockAt: Number(warnAt) }, `${label} saved`);
   };
 
   const cell = cn(inputStyles, "h-9 w-24");
@@ -237,7 +240,8 @@ function VariantRow({ variant, save }: { variant: AdminVariant; save: (path: str
       <td className="py-2 pr-3"><input aria-label={`SKU of ${label}`} value={sku} onChange={(e) => setSku(e.target.value)} className={cn(cell, "w-32")} /></td>
       <td className="py-2 pr-3"><input aria-label={`Price of ${label}`} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} className={cell} /></td>
       <td className="py-2 pr-3"><input aria-label={`Was price of ${label}`} inputMode="decimal" value={was} onChange={(e) => setWas(e.target.value)} placeholder="—" className={cell} /></td>
-      <td className="py-2 pr-3"><input aria-label={`Stock of ${label}`} inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} className={cn(cell, "w-20", Number(stock) === 0 && "text-danger")} /></td>
+      <td className="py-2 pr-3"><input aria-label={`Stock of ${label}`} inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} className={cn(cell, "w-20", Number(stock) === 0 ? "text-danger" : low && "text-warning")} /></td>
+      <td className="py-2 pr-3"><input aria-label={`Warn when ${label} has this many left`} inputMode="numeric" value={warnAt} onChange={(e) => setWarnAt(e.target.value)} className={cn(cell, "w-16")} /></td>
       <td className="flex gap-1 py-2">
         <Button size="sm" disabled={!changed} onClick={submit}>Save</Button>
         <Button size="sm" variant="ghost" aria-label={`Delete ${label}`} onClick={() => confirm(`Delete the ${label} variant?`) && void save(`/admin/variants/${variant.id}`, "DELETE", undefined, `${label} deleted`)}>
@@ -268,13 +272,14 @@ function NewVariant({ onSave, onCancel }: { onSave: (body: object) => Promise<vo
           return;
         }
         setError(null);
-        await onSave({ options, price, stock: Number(f.stock || 0), sku: f.sku || null, compareAtPrice: f.was ? parseRupees(f.was) : null });
+        await onSave({ options, price, stock: Number(f.stock || 0), lowStockAt: Number(f.warnAt || 0), sku: f.sku || null, compareAtPrice: f.was ? parseRupees(f.was) : null });
       }}
     >
       <div className="sm:col-span-3"><TextField label="Options" name="options" placeholder="size=XL, colour=Navy" hint="name=value pairs, separated by commas" /></div>
       <TextField label="Price (₹)" name="price" inputMode="decimal" />
       <TextField label="Was (₹, optional)" name="was" inputMode="decimal" />
       <TextField label="Stock" name="stock" type="number" min={0} defaultValue={0} />
+      <TextField label="Warn when this many are left" name="warnAt" type="number" min={0} defaultValue={LOW_STOCK_DEFAULT} hint="Admins get an email" />
       <TextField label="SKU (optional)" name="sku" />
       {error && <p role="alert" className="text-sm text-danger sm:col-span-3">{error}</p>}
       <div className="flex gap-2 sm:col-span-3">

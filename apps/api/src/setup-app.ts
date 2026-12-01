@@ -30,6 +30,10 @@ export const setupApp = (app: NestExpressApplication): void => {
   // Browsers may only call the API from the web app's own address
   app.enableCors({ origin: config.get('WEB_ORIGIN', { infer: true }), credentials: true });
 
+  // CSV files sent as the body (Content-Type: text/csv) arrive as a string: the product import.
+  // JSON bodies keep Express's small default limit (100 kB).
+  app.useBodyParser('text', { type: 'text/csv', limit: '2mb' });
+
   // Every parameter declared with a schema (@Body({ schema })) is checked, failures become 422
   app.useGlobalPipes(validationPipe());
 

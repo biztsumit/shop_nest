@@ -33,7 +33,9 @@ export const salesReportSchema = z.object({
   daily: z.array(z.object({ day: z.string(), net: z.number().int(), orders: z.number().int() })),
   topProducts: z.array(z.object({ name: z.string(), slug: z.string(), units: z.number().int(), revenue: z.number().int() })),
   ordersByStatus: z.array(z.object({ status: orderStatusSchema, count: z.number().int() })),   // all orders, right now
-  lowStock: z.array(z.object({ productName: z.string(), slug: z.string(), options: z.record(z.string(), z.string()), stock: z.number().int() })),
+  // On-sale variants at or under their own low-stock number (fewest left first)
+  lowStock: z.array(z.object({ productId: z.uuid(), productName: z.string(), slug: z.string(), options: z.record(z.string(), z.string()), stock: z.number().int(), lowStockAt: z.number().int() })),
+  lowStockCount: z.number().int(),   // all of them (the list shows the first 20)
 });
 
 // Change from one period to the next, in percent. null when there's nothing to compare with.

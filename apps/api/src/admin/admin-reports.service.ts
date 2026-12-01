@@ -46,7 +46,7 @@ export class AdminReportsService {
       ordersByStatus: byStatus
         .map((s) => ({ status: s.status as OrderStatus, count: s._count._all }))
         .sort((a, b) => b.count - a.count),
-      lowStock,
+      ...lowStock,
     };
   }
 
@@ -105,15 +105,30 @@ export class AdminReportsService {
     return rows.map((r) => ({ name: r.productName, slug: r.productSlug, units: r._sum.quantity ?? 0, revenue: r._sum.lineTotal ?? 0 }));
   }
 
-  // What's about to sell out (on-sale products only)
-  private async lowStock(): Promise<SalesReport['lowStock']> {
-    const variants = await this.prisma.productVariant.findMany({
-      where: { stock: { lte: 5 }, product: { status: 'ACTIVE' } },
-      orderBy: [{ stock: 'asc' }, { id: 'asc' }],
-      take: 10,
-      include: { product: { select: { name: true, slug: true } } },
-    });
-    return variants.map((v) => ({ productName: v.product.name, slug: v.product.slug, options: v.options as Record<string, string>, stock: v.stock }));
+  // What's about to sell out: on-sale variants at or under their OWN low-stock number.
+  // (`fields.lowStockAt` compares two columns of the same row: "stock <= low_stock_at")
+  private async lowStock(): Promise<Pick<SalesReport, 'lowStock' | 'lowStockCount'>> {
+    const where = { stock: { lte: this.prisma.productVariant.fields.lowStockAt }, product: { status: 'ACTIVE' as const } };
+    const [variants, count] = await Promise.all([
+      this.prisma.productVariant.findMany({
+        where,
+        orderBy: [{ stock: 'asc' }, { id: 'asc' }],
+        take: 20,
+        include: { product: { select: { id: true, name: true, slug: true } } },
+      }),
+      this.prisma.productVariant.count({ where }),
+    ]);
+    return {
+      lowStock: variants.map((v) => ({
+        productId: v.product.id,
+        productName: v.product.name,
+        slug: v.product.slug,
+        options: v.options as Record<string, string>,
+        stock: v.stock,
+        lowStockAt: v.lowStockAt,
+      })),
+      lowStockCount: count,
+    };
   }
 
   // Every order PLACED in the last `days` days as a spreadsheet (CSV), for accounts and tax

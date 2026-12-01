@@ -32,6 +32,7 @@ describe('Scheduled jobs and clean-up (e2e)', () => {
       { name: 'payments.reconcile', cron: '*/5 * * * *' },
       { name: 'shipments.track', cron: '*/30 * * * *' },
       { name: 'stock-alerts.notify', cron: '*/5 * * * *' },
+      { name: 'low-stock.notify', cron: '0 9-21 * * *' },
       { name: 'cart-reminders.send', cron: '15 9-21 * * *' },
       { name: 'maintenance.clean-up', cron: '30 3 * * *' },
     ]);

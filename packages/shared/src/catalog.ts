@@ -47,6 +47,11 @@ export const createCategorySchema = z.object({
   sizeGuide: sizeGuideSchema.nullable().default(null),
 });
 
+// "Warn me when there are this many or fewer left": each variant's own number (0 = only when
+// sold out). Admins get an email, and the dashboard lists it (see stock-alerts/low-stock.service.ts)
+export const LOW_STOCK_DEFAULT = 5;
+export const lowStockAtSchema = z.number().int("must be a whole number").min(0, "can't be negative").max(100_000, "must be at most 100000");
+
 export const createVariantSchema = z
   .object({
     options: variantOptionsSchema.default({}),
@@ -54,6 +59,7 @@ export const createVariantSchema = z
     price: paiseSchema,
     compareAtPrice: paiseSchema.nullable().default(null),
     stock: z.number().int().min(0, "can't be negative").default(0),
+    lowStockAt: lowStockAtSchema.default(LOW_STOCK_DEFAULT),
   })
   // A rule about TWO fields: checked on the whole object, reported on the field to fix
   .refine((v) => v.compareAtPrice === null || v.compareAtPrice > v.price, {

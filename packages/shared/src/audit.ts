@@ -9,6 +9,7 @@ export const auditEntityTypeSchema = z.enum(["product", "category", "order", "co
 export const AUDIT_ACTIONS = [
   "product.create",
   "product.update",
+  "product.import",
   "variant.create",
   "variant.update",
   "variant.delete",

@@ -70,7 +70,7 @@ Built one step at a time. Each step: working code, tests, and what's new explain
 - [x] 13.4 GSTIN at checkout: business buyers' invoices carry their GSTIN (input tax credit): checked for typos and against the delivery address's state as it's typed, filled in from the last business order; the invoice and its credit notes name the business, "Attn:" the person it's delivered to; an exchange's replacement order keeps it
 
 ## Phase 14: Running the shop
-- [ ] 14.1 Low-stock alerts; bulk CSV import and export of products and stock
+- [x] 14.1 Low-stock alerts; bulk CSV import and export of products and stock: each variant has its own "warn at" number (5 unless changed; in the product editor); admins with a confirmed email get one digest email (hourly, daytime) when variants fall to it, and again only after a restock above it; the dashboard lists them with links to the editor. Products export as a CSV, one row per variant (safe to open in Excel); an import is previewed first (what each row changes, every problem by line), then saved all at once or not at all; it updates stock, prices and details, adds variants and products (drafts unless the file says otherwise), never deletes, leaves out columns it doesn't have, and is in the audit log
 - [ ] 14.2 Order updates on WhatsApp or SMS, next to email
 - [x] 14.3 Browser tests with Playwright for the money paths: online payment (and a closed payment window), cash on delivery, admin booking the parcel, courier updates, search suggestions; a separate copy of the shop with fake Razorpay (faked in the browser too) and Shiprocket; in CI
 - [ ] 14.4 Backups and a tested, documented database restore

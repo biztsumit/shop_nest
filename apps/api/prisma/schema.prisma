@@ -113,6 +113,11 @@ model ProductVariant {
   compareAtPrice Int?         @map("compare_at_price")
   stock          Int          @default(0)
   position       Int          @default(0) // display order on the product page
+  // LOW STOCK: admins are warned when stock falls to this or lower (0 = only when sold out;
+  // CHECK product_variants_low_stock_at_range). lowStockAlertedAt: when that email went out,
+  // so it goes once; cleared when the stock is back above the line (see low-stock.service.ts)
+  lowStockAt        Int       @default(5) @map("low_stock_at")
+  lowStockAlertedAt DateTime? @map("low_stock_alerted_at") @db.Timestamptz(3)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   cartItems      CartItem[]

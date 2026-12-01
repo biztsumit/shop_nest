@@ -273,7 +273,7 @@ export class AdminCatalogService {
 
 // How audit summaries name the fields that changed
 const money = (value: unknown) => (value === null ? '(none)' : formatPrice(Number(value)));
-const PRODUCT_LABELS = {
+export const PRODUCT_LABELS = {
   name: 'name',
   slug: 'slug',
   status: ['status', (v: unknown) => String(v).toLowerCase()],
@@ -301,16 +301,17 @@ const toAdminCategory = (c: CategoryRow, productCount: number): AdminCategory =>
   description: c.description,
   sizeGuide: c.sizeGuide as SizeGuide | null,
 });
-const VARIANT_LABELS = {
+export const VARIANT_LABELS = {
   price: ['price', money],
   compareAtPrice: ["'was' price", money],
   stock: 'stock',
+  lowStockAt: ['low-stock warning at', (v: unknown) => String(v)],
   sku: 'SKU',
   options: ['options', (v: unknown) => variantLabel(v)],
 } satisfies Parameters<typeof describeChanges>[1];
 
 // {"size": "M", "colour": "Black"} → "size M, colour Black"; no options → "the only variant"
-const variantLabel = (options: unknown): string =>
+export const variantLabel = (options: unknown): string =>
   Object.entries((options ?? {}) as Record<string, string>).map(([name, value]) => `${name} ${value}`).join(', ') || 'the only variant';
 
 const variantData = (v: CreateVariant) => ({
@@ -318,6 +319,7 @@ const variantData = (v: CreateVariant) => ({
   price: v.price,
   compareAtPrice: v.compareAtPrice,
   stock: v.stock,
+  lowStockAt: v.lowStockAt,
   options: normaliseOptions(v.options),
   optionsKey: optionsKey(v.options),
 });
@@ -344,5 +346,6 @@ const toDetail = (p: DetailRow): AdminProductDetail => ({
     price: v.price,
     compareAtPrice: v.compareAtPrice,
     stock: v.stock,
+    lowStockAt: v.lowStockAt,
   })),
 });

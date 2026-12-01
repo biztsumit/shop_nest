@@ -62,18 +62,20 @@ export const refreshSession = (): Promise<AuthResponse | null> => {
 
 type Options = Omit<RequestInit, "body"> & { body?: unknown };
 
-// fetch("/api" + path) with JSON in and out. Sends the access token if there is one; on a 401
+// fetch("/api" + path) with JSON in and out (a Blob body, like a CSV file, is sent as it is, with
+// its own type). Sends the access token if there is one; on a 401
 // it refreshes once and tries again. Throws ApiRequestError for any non-2xx answer.
 export const api = async <T = unknown>(path: string, { body, headers, ...init }: Options = {}): Promise<T> => {
+  const file = body instanceof Blob;
   const send = () =>
     fetch(`/api${path}`, {
       ...init,
       headers: {
-        ...(body !== undefined && { "Content-Type": "application/json" }),
+        ...(body !== undefined && { "Content-Type": file ? body.type : "application/json" }),
         ...(accessToken && { Authorization: `Bearer ${accessToken}` }),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : file ? body : JSON.stringify(body),
     });
 
   let res = await send();
