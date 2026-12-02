@@ -1,4 +1,4 @@
-import type { Role } from '@shop/shared';
+import type { ApiTokenScope, Role } from '@shop/shared';
 
 // Who is making the request, as proven by their access token
 export type AuthUser = { id: string; role: Role };
@@ -10,5 +10,7 @@ export type AccessTokenPayload = { sub: string; role: Role };
 declare module 'express' {
   interface Request {
     user?: AuthUser;
+    // Set when the request came with an admin API token rather than a login
+    apiToken?: { id: string; scope: ApiTokenScope };
   }
 }

@@ -1,6 +1,6 @@
 import type { SalesReport } from '@shop/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { admin, calls, connect, fakeApi, json, problem, text, type FakeApi } from './harness.js';
+import { calls, connect, fakeApi, json, problem, text, TOKEN, type FakeApi } from './harness.js';
 
 const totals = (net: number) => ({ revenue: net + 10_000, refunds: 10_000, net, orders: 4, averageOrder: 250_000, units: 6, newCustomers: 1 });
 
@@ -32,12 +32,12 @@ describe('sales_report', () => {
     expect(JSON.stringify(tool?.inputSchema)).toContain('90');
   });
 
-  it('logs in, asks for the report and describes it in rupees, compared with before', async () => {
+  it('asks for the report with the API token and describes it in rupees, compared with before', async () => {
     const result = await (await connect(fake)).callTool({ name: 'sales_report', arguments: { days: 7 } });
 
     expect(result.isError).toBeFalsy();
-    expect(fake.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['POST /auth/login', 'GET /admin/reports/sales?days=7']);
-    expect(fake.requests[1]!.auth).toBe('Bearer token-1');
+    expect(calls(fake)).toEqual(['GET /admin/reports/sales?days=7']);
+    expect(fake.requests[0]!.auth).toBe(`Bearer ${TOKEN}`);
     const out = text(result);
     expect(out).toContain('2026-11-24 to 2026-11-30');
     expect(out).toContain('Net sales: ₹12,400 (before: ₹10,000, +24%)');
@@ -56,50 +56,35 @@ describe('sales_report', () => {
     expect(result.isError).toBe(true);
     expect(fake.requests).toEqual([]);
   });
+});
 
-  it('keeps the token between calls, and logs in again shortly before it runs out', async () => {
-    const client = await connect(fake);
-    await client.callTool({ name: 'sales_report', arguments: { days: 7 } });
-    fake.clock = 60_000;
-    await client.callTool({ name: 'sales_report', arguments: { days: 7 } });
-    fake.clock = 880_000;   // 20 seconds left of 15 minutes
-    await client.callTool({ name: 'sales_report', arguments: { days: 7 } });
-
-    expect(fake.requests.filter((r) => r.path === '/auth/login')).toHaveLength(2);
-    expect(fake.requests.at(-1)!.auth).toBe('Bearer token-2');
-  });
-
-  it('logs in again once when the API says the token no longer works', async () => {
-    let first = true;
-    fake.answers['/admin/reports/sales'] = () => (first ? ((first = false), json(problem(401, 'Log in again'), 401)) : json(report));
-
-    const result = await (await connect(fake)).callTool({ name: 'sales_report', arguments: { days: 7 } });
-    expect(result.isError).toBeFalsy();
-    expect(fake.requests.filter((r) => r.path === '/auth/login')).toHaveLength(2);
-  });
-
-  it("says so when the account isn't an admin", async () => {
-    fake.answers['/auth/login'] = () => json({ user: { ...admin, role: 'CUSTOMER' }, accessToken: 't', expiresIn: 900 });
-    const result = await (await connect(fake)).callTool({ name: 'sales_report', arguments: { days: 7 } });
+describe('the API token', () => {
+  it('says how to set it up when there is none, without calling the API', async () => {
+    const result = await (await connect(fake, '')).callTool({ name: 'sales_report', arguments: { days: 7 } });
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain("admin@shop.test isn't an admin");
-  });
-
-  it("passes on the API's own reason when the login fails", async () => {
-    fake.answers['/auth/login'] = () => json(problem(401, 'Wrong email or password'), 401);
-    const result = await (await connect(fake)).callTool({ name: 'sales_report', arguments: { days: 7 } });
-    expect(text(result)).toBe("Couldn't log in as admin@shop.test: Wrong email or password (HTTP 401)");
-  });
-
-  it('says how to set it up when there are no login details, without calling the API', async () => {
-    const result = await (await connect(fake, { email: '', password: '' })).callTool({ name: 'sales_report', arguments: { days: 7 } });
-    expect(result.isError).toBe(true);
-    expect(text(result)).toContain('copy apps/mcp/.env.example to apps/mcp/.env');
+    expect(text(result)).toContain('has no API token yet: copy apps/mcp/.env.example to apps/mcp/.env and set SHOP_API_TOKEN');
     expect(fake.requests).toEqual([]);
   });
 
+  it("says so when it isn't a shop token (a password pasted by mistake), without sending it anywhere", async () => {
+    const result = await (await connect(fake, 'my-admin-password')).callTool({ name: 'sales_report', arguments: { days: 7 } });
+    expect(text(result)).toContain(`doesn't look like a shop API token (they start with "shn_")`);
+    expect(fake.requests).toEqual([]);
+  });
+
+  it("passes on the API's reason when the token no longer works, with how to make a new one", async () => {
+    fake.answers['/admin/reports/sales'] = () => json(problem(401, 'This API token no longer works. Make a new one in the admin area (API tokens).'), 401);
+    const out = text(await (await connect(fake)).callTool({ name: 'sales_report', arguments: { days: 7 } }));
+    expect(out).toContain('This API token no longer works. Make a new one in the admin area (API tokens). (HTTP 401). To set up a new one:');
+  });
+
+  it("passes on a 403 as it is (a read-only token, someone no longer an admin)", async () => {
+    fake.answers['/admin/reports/sales'] = () => json(problem(403, "You don't have permission to do that."), 403);
+    expect(text(await (await connect(fake)).callTool({ name: 'sales_report', arguments: { days: 7 } }))).toBe("You don't have permission to do that. (HTTP 403)");
+  });
+
   it("says the API isn't running when it can't be reached", async () => {
-    fake.answers['/auth/login'] = () => { throw new TypeError('fetch failed'); };
+    fake.answers['/admin/reports/sales'] = () => { throw new TypeError('fetch failed'); };
     const result = await (await connect(fake)).callTool({ name: 'sales_report', arguments: { days: 7 } });
     expect(text(result)).toContain("The shop's API isn't answering at http://api.test/api");
   });

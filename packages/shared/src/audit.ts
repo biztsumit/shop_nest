@@ -32,6 +32,8 @@ export const AUDIT_ACTIONS = [
   "review.hide",
   "review.show",
   "user.role_change",
+  "api_token.create",
+  "api_token.revoke",
 ] as const;
 export const auditActionSchema = z.enum(AUDIT_ACTIONS);
 

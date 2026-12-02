@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import type { Env } from '../config/env.js';
 import { AccessTokenGuard } from './access-token.guard.js';
+import { ApiTokensController } from './api-tokens.controller.js';
+import { ApiTokensService } from './api-tokens.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { EmailTokensService } from './email-tokens.service.js';
@@ -25,9 +27,10 @@ import { TrustedOriginGuard } from './trusted-origin.guard.js';
       }),
     }),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, PasswordService, RefreshTokensService, EmailTokensService, AccessTokenGuard, RolesGuard, TrustedOriginGuard],
-  // Other modules protect their routes with these guards, so they (and the JWT service) are shared
-  exports: [AccessTokenGuard, RolesGuard, JwtModule],
+  controllers: [AuthController, ApiTokensController],
+  providers: [AuthService, PasswordService, RefreshTokensService, EmailTokensService, ApiTokensService, AccessTokenGuard, RolesGuard, TrustedOriginGuard],
+  // Other modules protect their routes with these guards, so they (and what they need: the JWT
+  // service, API tokens) are shared
+  exports: [AccessTokenGuard, RolesGuard, JwtModule, ApiTokensService],
 })
 export class AuthModule {}

@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { AccessTokenPayload } from './auth-user.js';
 import { EmailQueue } from '../email/email-queue.js';
 import { passwordChangedMessage, resetPasswordMessage, verifyEmailMessage } from '../email/templates.js';
+import { ApiTokensService } from './api-tokens.service.js';
 import { EmailTokensService } from './email-tokens.service.js';
 import { PasswordService } from './password.service.js';
 import { RefreshTokensService, SESSION_ENDED, type IssuedRefreshToken } from './refresh-tokens.service.js';
@@ -33,6 +34,7 @@ export class AuthService {
     private readonly config: ConfigService<Env, true>,
     private readonly emailTokens: EmailTokensService,
     private readonly emails: EmailQueue,
+    private readonly apiTokens: ApiTokensService,
   ) {}
 
   async register({ name, email, password }: Register): Promise<Session> {
@@ -79,8 +81,10 @@ export class AuthService {
     return refreshToken ? this.refreshTokens.revokeByToken(refreshToken) : Promise.resolve();
   }
 
-  logoutEverywhere(userId: string): Promise<void> {
-    return this.refreshTokens.revokeAllForUser(userId);
+  // Every device, and every admin API token (a tool holding one is a device too)
+  async logoutEverywhere(userId: string): Promise<void> {
+    await this.refreshTokens.revokeAllForUser(userId);
+    await this.apiTokens.revokeAllForUser(userId);
   }
 
   // ---------- Email verification ----------
@@ -135,6 +139,7 @@ export class AuthService {
   private async setPassword(userId: string, password: string): Promise<void> {
     const user = await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await this.passwords.hash(password) } });
     await this.refreshTokens.revokeAllForUser(userId);
+    await this.apiTokens.revokeAllForUser(userId);
     await this.emails.enqueue(passwordChangedMessage(user.email, user.name));
   }
 

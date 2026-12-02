@@ -1,83 +1,49 @@
-import { authResponseSchema, problemSchema } from '@shop/shared';
+import { API_TOKEN_PREFIX, problemSchema } from '@shop/shared';
 import type { z } from 'zod';
 
-// Talks to the shop's API as one admin. The MCP server never touches the database itself:
-// going through the API means the admin role, rate limits and validation all still apply.
+// Talks to the shop's API with an admin API token (made in the admin area: API tokens). The MCP
+// server never touches the database itself: going through the API means the admin role, the
+// token's limits (read only, admin routes only) and validation all still apply.
 //
-// Logging in: POST /api/auth/login gives an access token that works for a few minutes. We keep
-// it and log in again shortly before it runs out (or if the API says 401). We don't use the
-// refresh cookie: that's for browsers. Logins are rate limited (10 a minute), so we never log in
-// for every call.
+// Why a token and not the admin's password: it can only do what it was made for (a read-only one
+// can't change anything), it runs out, and it can be revoked on its own without changing the
+// password. There's no logging in either: every request just carries the token.
 
 export type ApiClientOptions = {
   baseUrl: string;            // "http://localhost:4000/api"
-  email: string;
-  password: string;
+  token: string;              // "shn_…"
   fetch?: typeof fetch;       // tests pass a fake
-  now?: () => number;         // tests pass a clock
 };
 
 // An error worth showing to the admin as it is (Claude reads it and explains it)
 export class ApiError extends Error {}
 
-const RENEW_EARLY_MS = 30_000;   // log in again 30 seconds before the token runs out
+const SET_UP =
+  'copy apps/mcp/.env.example to apps/mcp/.env and set SHOP_API_TOKEN to a token made in the shop\'s admin area ' +
+  '(API tokens; read only is enough), then reconnect the server (/mcp in Claude Code).';
 
 export class ApiClient {
-  private token: { value: string; expiresAt: number } | null = null;
   private readonly fetch: typeof fetch;
-  private readonly now: () => number;
 
   constructor(private readonly options: ApiClientOptions) {
     this.fetch = options.fetch ?? globalThis.fetch;
-    this.now = options.now ?? Date.now;
   }
 
   // GET a path ("/admin/reports/sales?days=7") and check the answer has the shape we expect
   async get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
-    let res = await this.send(path, await this.accessToken());
-    if (res.status === 401) {
-      // The token stopped working early (logged out everywhere, password changed): one retry
-      this.token = null;
-      res = await this.send(path, await this.accessToken());
+    const { token, baseUrl } = this.options;
+    if (!token) throw new ApiError(`The shop-nest MCP server has no API token yet: ${SET_UP}`);
+    if (!token.startsWith(API_TOKEN_PREFIX)) throw new ApiError(`SHOP_API_TOKEN doesn't look like a shop API token (they start with "${API_TOKEN_PREFIX}"): ${SET_UP}`);
+
+    let res: Response;
+    try {
+      res = await this.fetch(`${baseUrl}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    } catch {
+      throw new ApiError(`The shop's API isn't answering at ${baseUrl}. Is it running (npm run dev)?`);
     }
+    if (res.status === 401) throw new ApiError(`${await describeFailure(res)}. To set up a new one: ${SET_UP}`);
     if (!res.ok) throw new ApiError(await describeFailure(res));
     return schema.parse(await res.json());
-  }
-
-  private send(path: string, token: string): Promise<Response> {
-    return this.call(path, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-  }
-
-  private async accessToken(): Promise<string> {
-    if (this.token && this.now() < this.token.expiresAt - RENEW_EARLY_MS) return this.token.value;
-    if (!this.options.email || !this.options.password) {
-      throw new ApiError(
-        'The shop-nest MCP server has no admin login yet: copy apps/mcp/.env.example to apps/mcp/.env, ' +
-          'fill in SHOP_ADMIN_EMAIL and SHOP_ADMIN_PASSWORD, then reconnect the server (/mcp in Claude Code).',
-      );
-    }
-
-    const res = await this.call('/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: this.options.email, password: this.options.password }),
-    });
-    if (!res.ok) throw new ApiError(`Couldn't log in as ${this.options.email}: ${await describeFailure(res)}`);
-
-    const { user, accessToken, expiresIn } = authResponseSchema.parse(await res.json());
-    // Checked here so the admin gets a clear answer rather than a 403 on every tool
-    if (user.role !== 'ADMIN') throw new ApiError(`${user.email} isn't an admin. Run: npm run make-admin -w @shop/api -- ${user.email}`);
-
-    this.token = { value: accessToken, expiresAt: this.now() + expiresIn * 1000 };
-    return accessToken;
-  }
-
-  private async call(path: string, init: RequestInit): Promise<Response> {
-    try {
-      return await this.fetch(`${this.options.baseUrl}${path}`, init);
-    } catch {
-      throw new ApiError(`The shop's API isn't answering at ${this.options.baseUrl}. Is it running (npm run dev)?`);
-    }
   }
 }
 

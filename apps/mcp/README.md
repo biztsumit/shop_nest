@@ -1,9 +1,9 @@
 # shop-nest MCP server
 
 Lets a shop admin ask Claude about the shop ("How were sales this week?"). It runs on the
-admin's own machine, started by Claude Code or Claude Desktop, and talks to the API like the
-admin pages do: logged in as an admin, so every check still applies. It never touches the
-database itself.
+admin's own machine, started by Claude Code or Claude Desktop, and talks to the API with an
+admin API token, so every check still applies (admin routes only, read only unless the token
+was made for changes). It never touches the database itself, and never sees a password.
 
 ```
 Claude ──stdin/stdout (MCP)──▶ apps/mcp ──HTTP──▶ apps/api /api/admin/* ──▶ PostgreSQL
@@ -31,8 +31,9 @@ as city, state and PIN code. Text shoppers wrote (a return note) is quoted and l
 
 ## Set up
 
-1. An admin account: sign up in the shop, then `npm run make-admin -w @shop/api -- you@example.com`
-2. `cp apps/mcp/.env.example apps/mcp/.env` and fill in its email and password
+1. In the shop, as an admin: **Admin → API tokens → New token** (read only is enough). Copy it:
+   it is shown once.
+2. `cp apps/mcp/.env.example apps/mcp/.env` and set `SHOP_API_TOKEN=shn_…`
 3. `npm run build -w @shop/mcp` (Claude runs the built `dist/index.js`; build again after changes)
 4. Start the API (`npm run dev`)
 
@@ -63,7 +64,8 @@ Tools, run `sales_report`.
   `console.error` (stderr).
 - **Money:** the API counts in paise. Tools return text with amounts already in rupees
   (`formatPrice`), so the model can't be off by 100.
-- **Logins** are rate limited (10 a minute), so the client keeps its access token and logs in
-  again only shortly before it runs out, or once if the API answers 401.
+- **The token** stops working when it runs out, is revoked (Admin → API tokens), when its owner
+  changes their password or logs out everywhere, or stops being an admin. Tools then say so and
+  how to make a new one.
 - **Tests** (`npm test -w @shop/mcp`) connect a real MCP client to the server in memory, with a
   fake API behind it.
