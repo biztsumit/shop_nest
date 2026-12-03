@@ -1,6 +1,6 @@
 "use client";
 
-import { formatPrice, percentChange, REPORT_RANGES, salesReportSchema, type OrderStatus, type SalesReport } from "@shop/shared";
+import { formatPrice, percentChange, REPORT_RANGES, reportQuerySchema, salesReportSchema, todayInIndia, type OrderStatus, type ReportRange, type SalesReport } from "@shop/shared";
 import { ArrowDownRight, ArrowUpRight, Download, Minus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { downloadFile } from "@/lib/download";
 import { errorMessage } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
+import { inputStyles } from "@/components/ui/input-styles";
 import { formatOptions } from "@/lib/format";
 import { useLoad } from "@/lib/use-load";
 import { AdminHeader } from "./admin-shell";
@@ -23,16 +24,36 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
 // "27 Oct" for a day like "2026-10-27"
 const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
+// ?days=30, or ?from=2026-11-01&to=2026-11-30: the same query for the report and the CSV
+const rangeQuery = (range: ReportRange): string =>
+  "days" in range ? `days=${range.days}` : `from=${range.from}&to=${range.to}`;
+
 export default function Dashboard() {
-  const [days, setDays] = useState<number>(30);
-  const { data: report, error, loading } = useLoad(`/admin/reports/sales?days=${days}`, salesReportSchema);
+  const [range, setRange] = useState<ReportRange>({ days: 30 });
+  // "Custom": the two dates as typed; the range only changes once they make a valid pair
+  const [custom, setCustom] = useState<{ open: boolean; from: string; to: string; error: string | null }>({ open: false, from: "", to: "", error: null });
+  const { data: report, error, loading } = useLoad(`/admin/reports/sales?${rangeQuery(range)}`, salesReportSchema);
   const toast = useToast();
   const [downloading, setDownloading] = useState(false);
+
+  const pickDates = (from: string, to: string) => {
+    if (!from || !to) return setCustom((c) => ({ ...c, from, to, error: null }));
+    const checked = reportQuerySchema.safeParse({ from, to });
+    if (!checked.success) {
+      // "to: must be on or after from" → "End date must be on or after the start date"
+      const issue = checked.error.issues[0];
+      const error = issue ? `${issue.path[0] === "from" ? "Start date" : "End date"} ${issue.message.replace(/\bfrom\b/, "the start date")}` : "Those dates don't work";
+      return setCustom((c) => ({ ...c, from, to, error }));
+    }
+    setCustom((c) => ({ ...c, from, to, error: null }));
+    setRange(checked.data);
+  };
 
   const download = async () => {
     setDownloading(true);
     try {
-      await downloadFile(`/admin/reports/orders.csv?days=${days}`, `orders-last-${days}-days.csv`);
+      const name = "days" in range ? `orders-last-${range.days}-days.csv` : `orders-${range.from}-to-${range.to}.csv`;
+      await downloadFile(`/admin/reports/orders.csv?${rangeQuery(range)}`, name);
     } catch (err) {
       toast.show(errorMessage(err), "error");
     } finally {
@@ -47,13 +68,35 @@ export default function Dashboard() {
       {/* One filter row, above everything it scopes: every number below uses this range */}
       <div className="flex flex-wrap items-center gap-2">
         <div role="radiogroup" aria-label="Date range" className="inline-flex rounded-lg border border-line bg-subtle p-0.5">
-          {REPORT_RANGES.map((d) => (
-            <button key={d} type="button" role="radio" aria-checked={days === d} onClick={() => setDays(d)}
-              className={cn("rounded-md px-3 py-1.5 text-sm", days === d ? "bg-surface font-medium shadow-sm" : "text-muted hover:text-fg")}>
-              Last {d} days
-            </button>
-          ))}
+          {REPORT_RANGES.map((d) => {
+            const on = !custom.open && "days" in range && range.days === d;
+            return (
+              <button key={d} type="button" role="radio" aria-checked={on} onClick={() => { setCustom((c) => ({ ...c, open: false, error: null })); setRange({ days: d }); }}
+                className={cn("rounded-md px-3 py-1.5 text-sm", on ? "bg-surface font-medium shadow-sm" : "text-muted hover:text-fg")}>
+                Last {d} days
+              </button>
+            );
+          })}
+          <button type="button" role="radio" aria-checked={custom.open} onClick={() => setCustom((c) => ({ ...c, open: true }))}
+            className={cn("rounded-md px-3 py-1.5 text-sm", custom.open ? "bg-surface font-medium shadow-sm" : "text-muted hover:text-fg")}>
+            Custom
+          </button>
         </div>
+        {custom.open && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex items-center gap-1.5">
+              <span className="text-muted">From</span>
+              <input type="date" value={custom.from} max={custom.to || todayInIndia()} onChange={(e) => pickDates(e.target.value, custom.to)}
+                aria-invalid={custom.error ? true : undefined} className={cn(inputStyles, "h-9 w-auto")} />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span className="text-muted">to</span>
+              <input type="date" value={custom.to} min={custom.from || undefined} max={todayInIndia()} onChange={(e) => pickDates(custom.from, e.target.value)}
+                aria-invalid={custom.error ? true : undefined} aria-describedby={custom.error ? "range-error" : undefined} className={cn(inputStyles, "h-9 w-auto")} />
+            </label>
+            {custom.error && <span id="range-error" role="alert" className="text-danger">{custom.error}</span>}
+          </div>
+        )}
         {report && <span className="text-sm text-muted">{dayLabel(report.from)} – {dayLabel(report.to)}, India time</span>}
         <Button variant="secondary" size="sm" className="ml-auto" loading={downloading} onClick={download}><Download className="size-4" aria-hidden /> Orders CSV</Button>
       </div>

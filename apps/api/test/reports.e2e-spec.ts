@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { salesReportSchema } from '@shop/shared';
+import { problemSchema, salesReportSchema } from '@shop/shared';
 import { randomUUID } from 'node:crypto';
 import type { OrderStatus, PrismaClient } from '../src/generated/prisma/client.js';
 import { AdminReportsService } from '../src/admin/admin-reports.service.js';
@@ -61,7 +61,7 @@ describe('Sales reports (e2e)', () => {
     const payment = await prisma.payment.create({ data: { orderId: late.id, providerOrderId: 'order_x1', amount: 120000, status: 'PARTIALLY_REFUNDED', refundedAmount: 10000 } });
     await prisma.refund.create({ data: { orderId: late.id, paymentId: payment.id, amount: 10000, reason: 'Late', status: 'PROCESSED', createdAt: new Date('2026-10-27T05:00:00Z') } });
 
-    const report = salesReportSchema.parse(await app.get(AdminReportsService).sales(7, NOW));
+    const report = salesReportSchema.parse(await app.get(AdminReportsService).sales({ days: 7 }, NOW));
     expect(report).toMatchObject({ days: 7, from: '2026-10-21', to: '2026-10-27' });
     expect(report.totals).toMatchObject({ revenue: 240000, refunds: 10000, net: 230000, orders: 3, averageOrder: 80000, units: 4 });
     expect(report.previous).toMatchObject({ revenue: 80000, orders: 1 });
@@ -77,7 +77,7 @@ describe('Sales reports (e2e)', () => {
     await variantOf(prisma, 'last-few', { stock: 2 });
     await variantOf(prisma, 'plenty', { stock: 50 });
     await variantOf(prisma, 'sold-out', { stock: 0 });
-    const report = await app.get(AdminReportsService).sales(30, NOW);
+    const report = await app.get(AdminReportsService).sales({ days: 30 }, NOW);
     expect(report.lowStock.map((v) => [v.slug, v.stock])).toEqual([['sold-out', 0], ['last-few', 2]]);
   });
 
@@ -98,5 +98,35 @@ describe('Sales reports (e2e)', () => {
     // The formula-looking name is made plain text (leading ') and quoted (it holds quotes)
     expect(lines[1]).toContain(`"'=HYPERLINK(""http://evil.example"")"`);
     expect(lines[1]).toContain(',599.00,0.00,');
+  });
+
+  it('exact dates: whole India-time days, both ends included, compared with as many days just before', async () => {
+    const { user } = await signUp(app);
+    await order(user.id, { total: 10000, paidAt: '2026-09-30T18:29:00Z' });   // 30 Sep, 23:59 IST: just before
+    await order(user.id, { total: 20000, paidAt: '2026-09-30T18:30:00Z' });   // 1 Oct, 00:00 IST: the first moment
+    await order(user.id, { total: 40000, paidAt: '2026-10-10T18:29:00Z' });   // 10 Oct, 23:59 IST: the last moment
+    await order(user.id, { total: 80000, paidAt: '2026-10-10T18:30:00Z' });   // 11 Oct, 00:00 IST: just after
+    await order(user.id, { total: 5000, paidAt: '2026-09-20T18:30:00Z' });    // 21 Sep IST: the first day of the 10 before
+
+    const report = await app.get(AdminReportsService).sales({ from: '2026-10-01', to: '2026-10-10' }, NOW);
+    expect(report).toMatchObject({ days: 10, from: '2026-10-01', to: '2026-10-10' });
+    expect(report.totals).toMatchObject({ revenue: 60000, orders: 2 });
+    expect(report.previous).toMatchObject({ revenue: 15000, orders: 2 });   // 21–30 Sep
+    expect(report.daily.map((d) => d.day)).toEqual(Array.from({ length: 10 }, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`));
+  });
+
+  it('over HTTP: exact dates for the report and the CSV (named after them), and clear refusals', async () => {
+    const boss = await signUp(app, 'Meera');
+    await prisma.user.update({ where: { id: boss.user.id }, data: { role: 'ADMIN' } });
+
+    const report = salesReportSchema.parse((await boss.as('get', '/admin/reports/sales?from=2026-11-01&to=2026-11-30').expect(200)).body);
+    expect(report).toMatchObject({ days: 30, from: '2026-11-01', to: '2026-11-30' });
+    const csv = await boss.as('get', '/admin/reports/orders.csv?from=2026-11-01&to=2026-11-30').expect(200);
+    expect(csv.headers['content-disposition']).toBe('attachment; filename="orders-2026-11-01-to-2026-11-30.csv"');
+
+    const refused = await boss.as('get', '/admin/reports/sales?from=2026-11-30&to=2026-11-01').expect(422);
+    expect(problemSchema.parse(refused.body).errors).toEqual([{ path: 'to', message: 'must be on or after from' }]);
+    await boss.as('get', '/admin/reports/sales?from=2026-11-01').expect(422);
+    await boss.as('get', '/admin/reports/sales?from=2099-01-01&to=2099-01-31').expect(422);
   });
 });

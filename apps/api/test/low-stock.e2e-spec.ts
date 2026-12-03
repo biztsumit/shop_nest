@@ -82,7 +82,7 @@ describe('Low-stock alerts (e2e)', () => {
     expect(email!.text).toContain('- Wool Beanie (Red): sold out\n- Wool Beanie (Grey): 9 left');
 
     // The dashboard uses the same lines
-    const report = await app.get(AdminReportsService).sales(30);
+    const report = await app.get(AdminReportsService).sales({ days: 30 });
     expect(report.lowStock.map((v) => [v.options.colour, v.stock, v.lowStockAt])).toEqual([['Red', 0, 5], ['Grey', 9, 10]]);
     expect(report.lowStockCount).toBe(2);
   });

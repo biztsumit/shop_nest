@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { percentChange, salesReportSchema, type SalesReport } from '@shop/shared';
 import { z } from 'zod';
 import type { ApiClient } from '../api-client.js';
-import { list, money, options, plural } from '../format.js';
+import { list, money, options, plural, query } from '../format.js';
 import { toolResult } from './result.js';
 
 // sales_report and low_stock: the admin dashboard's numbers (GET /api/admin/reports/sales), as text.
@@ -14,23 +14,28 @@ import { toolResult } from './result.js';
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 
 export function registerSalesTools(server: McpServer, api: ApiClient): void {
-  const report = (days: number) => api.get(`/admin/reports/sales?days=${days}`, salesReportSchema);
+  const report = (range: { days?: number; from?: string; to?: string }) =>
+    api.get(`/admin/reports/sales${query(range.from || range.to ? { from: range.from, to: range.to } : { days: range.days ?? 30 })}`, salesReportSchema);
 
   server.registerTool(
     'sales_report',
     {
       title: 'Sales report',
       description:
-        "The shop's sales for the last 7, 30 or 90 days (India time): net sales, refunds, orders, average order, units, " +
-        'new customers, each compared with the period just before; sales per day; best-selling products; ' +
-        'how many orders are in each status right now; and variants low on stock. ' +
-        'For another number of days, ask for the next longer period and add up its days.',
+        "The shop's sales for a period (India time): net sales, refunds, orders, average order, units, new customers, " +
+        'each compared with the same number of days just before; sales per day; best-selling products; how many orders ' +
+        'are in each status right now; and variants low on stock. ' +
+        'Give EITHER days (the last 7, 30 or 90 days, today included; 30 if nothing is given) OR from and to: exact ' +
+        'India dates, both included, at most 366 days, not after today. For example, on 2026-12-02 "last month" is ' +
+        'from 2026-11-01 to 2026-11-30, and "this month so far" is from 2026-12-01 to 2026-12-02.',
       inputSchema: {
-        days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30).describe('How many days back: 7, 30 or 90'),
+        days: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional().describe('The last 7, 30 or 90 days'),
+        from: z.iso.date().optional().describe('First day, YYYY-MM-DD (with to)'),
+        to: z.iso.date().optional().describe('Last day, YYYY-MM-DD, not after today (with from)'),
       },
       annotations: readOnly,
     },
-    ({ days }) => toolResult(async () => describeSalesReport(await report(days))),
+    (range) => toolResult(async () => describeSalesReport(await report(range))),
   );
 
   server.registerTool(
@@ -43,14 +48,17 @@ export function registerSalesTools(server: McpServer, api: ApiClient): void {
       inputSchema: {},
       annotations: readOnly,
     },
-    () => toolResult(async () => describeLowStock(await report(7))),
+    () => toolResult(async () => describeLowStock(await report({ days: 7 }))),
   );
 }
 
 export function describeSalesReport(report: SalesReport): string {
   const { totals: now, previous: before, days } = report;
+  // The period compared with: the same number of days, ending the day before `from`
+  const dayBefore = (day: string, n: number) => new Date(Date.parse(day) - n * 86_400_000).toISOString().slice(0, 10);
   return [
-    `Sales for the last ${days} days: ${report.from} to ${report.to} (India time). Compared with the ${days} days before.`,
+    `Sales from ${report.from} to ${report.to} (${plural(days, 'day')}, India time), ` +
+      `compared with the ${plural(days, 'day')} before: ${dayBefore(report.from, days)} to ${dayBefore(report.from, 1)}.`,
     '',
     `Net sales: ${compareMoney(now.net, before.net)}`,
     `  Revenue (orders paid): ${compareMoney(now.revenue, before.revenue)}`,

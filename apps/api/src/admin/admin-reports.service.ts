@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { OrderStatus, SalesReport, SalesTotals } from '@shop/shared';
+import { daysInRange, type OrderStatus, type ReportRange, type SalesReport, type SalesTotals } from '@shop/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -16,14 +16,23 @@ const istDayStart = (day: string): Date => new Date(Date.parse(`${day}T00:00:00Z
 
 type Window = { from: Date; to: Date };   // [from, to)
 
+// The moments a report covers: the last `days` India-time days (today included), or the exact
+// days from `from` to `to` (both included). Either way, whole India-time days.
+const windowFor = (range: ReportRange, now: Date): { window: Window; days: number } => {
+  if ('days' in range) {
+    const end = new Date(istDayStart(istDay(now)).getTime() + DAY);
+    return { window: { from: new Date(end.getTime() - range.days * DAY), to: end }, days: range.days };
+  }
+  return { window: { from: istDayStart(range.from), to: new Date(istDayStart(range.to).getTime() + DAY) }, days: daysInRange(range.from, range.to) };
+};
+
 @Injectable()
 export class AdminReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async sales(days: number, now = new Date()): Promise<SalesReport> {
-    // The last `days` India-time days, today included; and the same length just before
-    const end = new Date(istDayStart(istDay(now)).getTime() + DAY);
-    const current: Window = { from: new Date(end.getTime() - days * DAY), to: end };
+  async sales(range: ReportRange, now = new Date()): Promise<SalesReport> {
+    // The period asked for, and the same number of days just before it, to compare with
+    const { window: current, days } = windowFor(range, now);
     const previous: Window = { from: new Date(current.from.getTime() - days * DAY), to: current.from };
 
     const [totals, before, daily, topProducts, byStatus, lowStock] = await Promise.all([
@@ -38,7 +47,7 @@ export class AdminReportsService {
     return {
       days,
       from: istDay(current.from),
-      to: istDay(new Date(end.getTime() - 1)),
+      to: istDay(new Date(current.to.getTime() - 1)),
       totals,
       previous: before,
       daily,
@@ -131,11 +140,11 @@ export class AdminReportsService {
     };
   }
 
-  // Every order PLACED in the last `days` days as a spreadsheet (CSV), for accounts and tax
-  async ordersCsv(days: number, now = new Date()): Promise<string> {
-    const end = new Date(istDayStart(istDay(now)).getTime() + DAY);
+  // Every order PLACED in the period as a spreadsheet (CSV), for accounts and tax
+  async ordersCsv(range: ReportRange, now = new Date()): Promise<string> {
+    const { window } = windowFor(range, now);
     const orders = await this.prisma.order.findMany({
-      where: { createdAt: { gte: new Date(end.getTime() - days * DAY), lt: end } },
+      where: { createdAt: { gte: window.from, lt: window.to } },
       orderBy: { id: 'asc' },
       include: { user: { select: { name: true, email: true } }, items: { select: { quantity: true } }, refunds: { where: { status: { not: 'FAILED' } }, select: { amount: true } } },
     });

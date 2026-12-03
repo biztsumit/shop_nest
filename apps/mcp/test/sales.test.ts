@@ -51,6 +51,29 @@ describe('sales_report', () => {
     expect(fake.requests.at(-1)!.path).toBe('/admin/reports/sales?days=30');
   });
 
+  it('asks for exact dates, and says which period it compared with', async () => {
+    fake.answers['/admin/reports/sales'] = () => json({ ...report, days: 30, from: '2026-11-01', to: '2026-11-30' });
+    const out = text(await (await connect(fake)).callTool({ name: 'sales_report', arguments: { from: '2026-11-01', to: '2026-11-30' } }));
+
+    expect(calls(fake)).toEqual(['GET /admin/reports/sales?from=2026-11-01&to=2026-11-30']);
+    expect(out.split('\n')[0]).toBe('Sales from 2026-11-01 to 2026-11-30 (30 days, India time), compared with the 30 days before: 2026-10-02 to 2026-10-31.');
+  });
+
+  it("passes on the API's reason for refusing dates, field by field, so the model can correct them", async () => {
+    fake.answers['/admin/reports/sales'] = () =>
+      json({ ...problem(422, '1 field is invalid'), errors: [{ path: 'to', message: "can't be after today (2026-12-02 in India)" }] }, 422);
+    const result = await (await connect(fake)).callTool({ name: 'sales_report', arguments: { from: '2026-12-01', to: '2026-12-31' } });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe("1 field is invalid (to: can't be after today (2026-12-02 in India)) (HTTP 422)");
+  });
+
+  it('refuses a date that is not a date before calling the API', async () => {
+    const result = await (await connect(fake)).callTool({ name: 'sales_report', arguments: { from: '1 Nov', to: '2026-11-30' } });
+    expect(result.isError).toBe(true);
+    expect(fake.requests).toEqual([]);
+  });
+
   it('refuses other numbers of days before calling the API', async () => {
     const result = await (await connect(fake)).callTool({ name: 'sales_report', arguments: { days: 14 } });
     expect(result.isError).toBe(true);
