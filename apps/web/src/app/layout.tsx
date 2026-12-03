@@ -4,6 +4,7 @@ import { AuthProvider } from "@/components/auth-provider";
 import { CartDrawer } from "@/components/cart-drawer";
 import { CartProvider } from "@/components/cart-provider";
 import { SiteFooter } from "@/components/site-footer";
+import { ShopAssistant } from "@/components/shop-assistant";
 import { SiteHeader } from "@/components/site-header";
 import { themeScript } from "@/components/theme-switch";
 import { ToastProvider } from "@/components/ui/toast";
@@ -53,6 +54,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
                 <SiteFooter />
                 <CartDrawer />
+                <ShopAssistant />
               </WishlistProvider>
             </ToastProvider>
           </CartProvider>

@@ -6,5 +6,6 @@ import { CatalogService } from './catalog.service.js';
 @Module({
   controllers: [CatalogController],
   providers: [CatalogService],
+  exports: [CatalogService],   // the shop assistant answers from it
 })
 export class CatalogModule {}
