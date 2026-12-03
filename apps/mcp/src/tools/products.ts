@@ -79,7 +79,8 @@ export function describeProduct(p: AdminProductDetail): string {
           `${options(v.options)}${v.sku ? ` (SKU ${v.sku})` : ''}: ${money(v.price)}` +
           (v.compareAtPrice ? ` (was ${money(v.compareAtPrice)})` : '') +
           `, ${v.stock} in stock, warn at ${v.lowStockAt}` +
-          (v.stock === 0 ? ', SOLD OUT' : v.stock <= v.lowStockAt ? ', LOW' : ''),
+          (v.stock === 0 ? ', SOLD OUT' : v.stock <= v.lowStockAt ? ', LOW' : '') +
+          ` [variant id ${v.id}]`,
       ),
     ),
   ]

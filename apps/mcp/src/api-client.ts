@@ -30,25 +30,47 @@ export class ApiClient {
   }
 
   // GET a path ("/admin/reports/sales?days=7") and check the answer has the shape we expect
-  async get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+  get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+    return this.request('GET', path, schema);
+  }
+
+  // PATCH: a change, made as the token's owner (the API checks it's a read AND write token, and
+  // writes the audit log)
+  patch<T>(path: string, body: object, schema: z.ZodType<T>): Promise<T> {
+    return this.request('PATCH', path, schema, body);
+  }
+
+  private async request<T>(method: 'GET' | 'PATCH', path: string, schema: z.ZodType<T>, body?: object): Promise<T> {
     const { token, baseUrl } = this.options;
     if (!token) throw new ApiError(`The shop-nest MCP server has no API token yet: ${SET_UP}`);
     if (!token.startsWith(API_TOKEN_PREFIX)) throw new ApiError(`SHOP_API_TOKEN doesn't look like a shop API token (they start with "${API_TOKEN_PREFIX}"): ${SET_UP}`);
 
     let res: Response;
     try {
-      res = await this.fetch(`${baseUrl}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      res = await this.fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
     } catch {
       throw new ApiError(`The shop's API isn't answering at ${baseUrl}. Is it running (npm run dev)?`);
     }
     if (res.status === 401) throw new ApiError(`${await describeFailure(res)}. To set up a new one: ${SET_UP}`);
+    if (res.status === 403 && method !== 'GET') {
+      // Almost always a read-only token: say what to do about it
+      throw new ApiError(`${await describeFailure(res)}. To make changes: make a "Read and change" token in Admin → API tokens and put it in apps/mcp/.env.`);
+    }
     if (!res.ok) throw new ApiError(await describeFailure(res));
     return schema.parse(await res.json());
   }
 }
 
-// The API's errors are "Problem Details" ({ title, detail, ... }): use its own words
+// The API's errors are "Problem Details" ({ title, detail, errors, ... }): use its own words.
+// For a 422 the detail only says "1 field is invalid": the field messages are what the model
+// needs to correct its call ("to: can't be after today (2026-12-02 in India)").
 const describeFailure = async (res: Response): Promise<string> => {
   const problem = problemSchema.safeParse(await res.json().catch(() => null));
-  return problem.success ? `${problem.data.detail} (HTTP ${res.status})` : `HTTP ${res.status}`;
+  if (!problem.success) return `HTTP ${res.status}`;
+  const fields = problem.data.errors?.map((e) => `${e.path}: ${e.message}`).join('; ');
+  return `${problem.data.detail}${fields ? ` (${fields})` : ''} (HTTP ${res.status})`;
 };

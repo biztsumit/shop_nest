@@ -239,10 +239,13 @@ describe('weekly_summary prompt', () => {
   });
 });
 
-it('every tool is read-only', async () => {
+it('every tool is read-only except the three small changes', async () => {
   const { tools } = await (await connect(fake)).listTools();
-  expect(tools.map((t) => t.name).sort()).toEqual(['find_orders', 'get_order', 'get_product', 'list_returns', 'low_stock', 'recent_activity', 'sales_report', 'search_products']);
-  for (const tool of tools) expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
+  const changes = ['set_product_status', 'set_stock', 'set_warn_at'];
+  expect(tools.map((t) => t.name).sort()).toEqual(
+    ['find_orders', 'get_order', 'get_product', 'list_returns', 'low_stock', 'recent_activity', 'sales_report', 'search_products', ...changes].sort(),
+  );
+  for (const tool of tools) expect(tool.annotations?.readOnlyHint, tool.name).toBe(!changes.includes(tool.name));
 });
 
 // Keeps the fixture honest: an API answer that doesn't match the shared schema is an error

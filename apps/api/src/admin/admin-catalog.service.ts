@@ -167,9 +167,11 @@ export class AdminCatalogService {
     return this.get(productId);
   }
 
-  async updateVariant(id: string, input: UpdateVariant, actorId: string): Promise<AdminProductDetail> {
+  async updateVariant(id: string, { ifStock, ...input }: UpdateVariant, actorId: string): Promise<AdminProductDetail> {
     const variant = await this.prisma.productVariant.findUnique({ where: { id }, include: { product: { select: { name: true } } } });
     if (!variant) throw new NotFoundException('No such variant');
+    const stockMoved = () => new ConflictException(`The stock has changed since it was read: it is now ${variant.stock}. Check it and try again.`);
+    if (ifStock !== undefined && variant.stock !== ifStock) throw stockMoved();
     // The "was" price rule involves two fields, one of which may not be in this request:
     // check it on the values the variant WILL have
     const price = input.price ?? variant.price;
@@ -181,7 +183,13 @@ export class AdminCatalogService {
     const data = { ...input, ...(input.options ? { options: normaliseOptions(input.options) } : {}) };
     try {
       await this.prisma.$transaction(async (tx) => {
-        await tx.productVariant.update({ where: { id }, data: { ...data, ...(input.options ? { optionsKey: optionsKey(input.options) } : {}) } });
+        // With ifStock, the row changes only if the stock is STILL that number: an order placed
+        // between the read above and this write makes it match nothing (and nothing changes)
+        const { count } = await tx.productVariant.updateMany({
+          where: { id, ...(ifStock !== undefined ? { stock: ifStock } : {}) },
+          data: { ...data, ...(input.options ? { optionsKey: optionsKey(input.options) } : {}) },
+        });
+        if (count === 0) throw stockMoved();
         const changes = diffChanges(current, data);
         if (Object.keys(changes).length > 0) {
           await this.variantEvent(tx, actorId, 'variant.update', product.name, current, describeChanges(changes, VARIANT_LABELS), changes);

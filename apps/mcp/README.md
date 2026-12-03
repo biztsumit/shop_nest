@@ -13,7 +13,7 @@ Claude ──stdin/stdout (MCP)──▶ apps/mcp ──HTTP──▶ apps/api /
 
 | Tool | What it answers | API |
 |---|---|---|
-| `sales_report` (days: 7, 30 or 90) | net sales, refunds, orders, best sellers, order statuses, low stock, per day; compared with the period before | `GET /admin/reports/sales` |
+| `sales_report` (days: 7, 30 or 90; or from and to, India dates) | net sales, refunds, orders, best sellers, order statuses, low stock, per day; compared with as many days just before | `GET /admin/reports/sales` |
 | `low_stock` | variants at or under their "warn at" number (the 20 lowest, and the total) | `GET /admin/reports/sales` |
 | `find_orders` (status, search, limit, cursor) | orders, newest first; search by order number or part of an email | `GET /admin/orders` |
 | `get_order` (number) | one order: dates, items, totals, payment, refunds, parcel, returns | `GET /admin/orders/:number` |
@@ -22,7 +22,28 @@ Claude ──stdin/stdout (MCP)──▶ apps/mcp ──HTTP──▶ apps/api /
 | `list_returns` (status, default "open") | returns and exchanges waiting on the shop | `GET /admin/returns` |
 | `recent_activity` (entityType, entityId, limit, cursor) | the audit log: who changed what, when | `GET /admin/audit` |
 
-All tools are read-only. One prompt, **`weekly_summary`** (in Claude Code: type `/` and look
+### Changes (a "Read and change" token only)
+
+| Tool | What it changes | API |
+|---|---|---|
+| `set_stock` (productId, variantId, stock **or** add) | a variant's stock: a count, or a restock | `PATCH /admin/variants/:id` with `ifStock` |
+| `set_warn_at` (productId, variantId, warnAt) | a variant's "warn at" number | `PATCH /admin/variants/:id` |
+| `set_product_status` (productId, ACTIVE or DRAFT) | on sale, or off sale | `PATCH /admin/products/:id` |
+
+Nothing that moves money: no prices, refunds, orders, coupons or returns. Each change reads the
+product first, then **asks you** with "before → after": in a form (MCP elicitation) when your app
+has them, so the model can't approve it itself; otherwise through Claude's own permission prompt,
+so **never "always allow" these three tools**.
+
+Some apps say they support forms but never show them, so every change comes back declined
+(Claude Code's VS Code panel does this). Set `SHOP_MCP_CONFIRM=prompt` in `apps/mcp/.env` and
+reconnect: changes are then confirmed only through Claude's permission prompt. That's weaker
+(it shows the tool's arguments, not "before → after", and "always allow" there lets every change
+through), so keep the default `form` wherever forms work, such as the Claude Code terminal. Stock is saved only if no order changed it in the
+meantime (`ifStock`). Every change is in the activity log under your name. With a read-only token
+they're refused and say which token is needed.
+
+One prompt, **`weekly_summary`** (in Claude Code: type `/` and look
 for shop-nest), asks for a short weekly summary with a to-do list built from these tools.
 
 **Privacy:** customers' emails come out masked (`r***@gmail.com`), and an order's address only

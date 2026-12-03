@@ -109,6 +109,26 @@ describe('Admin back office (e2e)', () => {
       expect(problemSchema.parse(last.body).detail).toMatch(/at least one variant/);
     });
 
+    it('stock "only if it is still N": a sale in between is never written over', async () => {
+      const boss = await admin();
+      const p = adminProductDetailSchema.parse((await boss.as('post', '/admin/products', newProduct).expect(201)).body);
+      const v = p.variants[0]!;
+      await prisma.productVariant.update({ where: { id: v.id }, data: { stock: 3 } });
+
+      // Someone read "3 left" and restocks to 20: fine while it's still 3
+      await boss.as('patch', `/admin/variants/${v.id}`, { stock: 20, ifStock: 3 }).expect(200);
+      expect(await stockOf(prisma, v.id)).toBe(20);
+
+      // A sale happens (19 left) before a second change worked out from "20": refused, untouched
+      await prisma.productVariant.update({ where: { id: v.id }, data: { stock: 19 } });
+      const moved = await boss.as('patch', `/admin/variants/${v.id}`, { stock: 30, ifStock: 20 }).expect(409);
+      expect(problemSchema.parse(moved.body).detail).toBe('The stock has changed since it was read: it is now 19. Check it and try again.');
+      expect(await stockOf(prisma, v.id)).toBe(19);
+
+      // ifStock alone changes nothing, so it's refused like an empty change
+      await boss.as('patch', `/admin/variants/${v.id}`, { ifStock: 19 }).expect(422);
+    });
+
     it('categories', async () => {
       const boss = await admin();
       await boss.as('post', '/admin/categories', { name: 'Ethnic wear', slug: 'ethnic-wear' }).expect(201);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ApiClient } from './api-client.js';
+import { confirmModeFrom } from './confirm.js';
 import { createServer } from './server.js';
 
 // Started by Claude (Claude Code, Claude Desktop) as a child process. They talk over stdin and
@@ -18,5 +19,7 @@ const api = new ApiClient({
 if (process.env.SHOP_ADMIN_PASSWORD) {
   console.error('shop-nest MCP: SHOP_ADMIN_EMAIL and SHOP_ADMIN_PASSWORD are no longer used. Remove them from apps/mcp/.env and set SHOP_API_TOKEN.');
 }
-await createServer(api).connect(new StdioServerTransport());
+// How changes are confirmed: "form" (default) or "prompt" (see confirm.ts)
+const confirm = confirmModeFrom(process.env.SHOP_MCP_CONFIRM);
+await createServer(api, { confirm }).connect(new StdioServerTransport());
 console.error('shop-nest MCP: ready');

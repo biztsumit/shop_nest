@@ -42,7 +42,10 @@ export const updateVariantSchema = z
     lowStockAt: lowStockAtSchema,
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, "send at least one field to change");
+  // "Only if the stock is still this": a change worked out from stock someone looked at a
+  // moment ago (3 left → "make it 20") mustn't wipe out a sale made in between. 409 if it moved.
+  .extend({ ifStock: z.number().int().min(0).optional() })
+  .refine((v) => Object.keys(v).some((k) => k !== "ifStock"), "send at least one field to change");
 
 export const adminProductListQuerySchema = z.object({
   search: z.string().trim().max(100).optional().transform((s) => s || undefined),

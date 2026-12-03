@@ -1,14 +1,16 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ElicitRequestSchema, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { ApiClient } from '../src/api-client.js';
+import type { ConfirmMode } from '../src/confirm.js';
 import { createServer } from '../src/server.js';
 
 // A real MCP client talking to our server in memory: the same messages Claude would send.
-// Behind the server, a fake API that records each request and answers from `answers`
-// (keyed by path without the query string).
+// Behind the server, a fake API that records each request and answers from `answers`, keyed by
+// "PATCH /path" for a change, or by the path alone (without the query string) for a read.
 
 export type FakeApi = {
-  requests: { method: string; path: string; auth: string | null }[];
+  requests: { method: string; path: string; auth: string | null; body?: unknown }[];
   answers: Record<string, () => Response>;
 };
 
@@ -20,17 +22,28 @@ export const TOKEN = `shn_${'t'.repeat(43)}`;
 
 export const fakeApi = (): FakeApi => ({ requests: [], answers: {} });
 
-export async function connect(fake: FakeApi, token = TOKEN): Promise<Client> {
+// How "the admin" answers confirmation forms: none = an app without them (Claude's own
+// permission prompt is then what asks); otherwise what they click. `asked` collects the questions.
+export type Admin = { answer?: ElicitResult['action']; asked: string[] };
+
+export async function connect(fake: FakeApi, token = TOKEN, admin?: Admin, confirm: ConfirmMode = 'form'): Promise<Client> {
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const path = String(input).replace('http://api.test/api', '');
-    fake.requests.push({ method: init?.method ?? 'GET', path, auth: new Headers(init?.headers).get('Authorization') });
-    const answer = fake.answers[path.split('?')[0]!];
+    const method = init?.method ?? 'GET';
+    fake.requests.push({ method, path, auth: new Headers(init?.headers).get('Authorization'), ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+    const answer = fake.answers[`${method} ${path}`] ?? (method === 'GET' ? fake.answers[path.split('?')[0]!] : undefined);
     return answer ? answer() : json(problem(404, 'Not found'), 404);
   };
   const api = new ApiClient({ baseUrl: 'http://api.test/api', token, fetch });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createServer(api).connect(serverSide);
-  const client = new Client({ name: 'test', version: '0' });
+  await createServer(api, { confirm }).connect(serverSide);
+  const client = new Client({ name: 'test', version: '0' }, admin?.answer ? { capabilities: { elicitation: {} } } : {});
+  if (admin?.answer) {
+    client.setRequestHandler(ElicitRequestSchema, (request) => {
+      admin.asked.push(request.params.message);
+      return { action: admin.answer! };
+    });
+  }
   await client.connect(clientSide);
   return client;
 }
