@@ -44,7 +44,17 @@ export type ShopperAsk =
   | { kind: "thanks" }
   | { kind: "help" }
   | { kind: "order"; number: string | null }
+  | { kind: "faq"; topic: FaqTopic }
   | ({ kind: "products" | "add" } & ProductAsk);
+
+// Questions about the shop rather than a product. Payment first: "cash on delivery" is about
+// paying, not delivery.
+export type FaqTopic = "payment" | "returns" | "delivery";
+const FAQ: { topic: FaqTopic; pattern: RegExp }[] = [
+  { topic: "payment", pattern: /\b(cod|cash on delivery|pay on delivery|payments?|pay|upi|cards?|net ?banking|emi|wallet)\b/ },
+  { topic: "returns", pattern: /\b(returns?|returning|refunds?|exchanges?|replace(ment)?|send (it )?back|wapas)\b/ },
+  { topic: "delivery", pattern: /\b(deliver(y|ies|ed)?|shipping|ship|courier|dispatch|how long|kitne din)\b/ },
+];
 
 // The shop's own colour and size names, so "navy" is known to be a colour and "xl" a size
 export type ShopWords = { colours: string[]; sizes: string[] };
@@ -146,6 +156,8 @@ export const understand = (message: string, shop: ShopWords): ShopperAsk => {
   if (THANKS.test(text)) return { kind: "thanks" };
   const order = text.match(ORDER_NUMBER);
   if (order || ORDER_WORDS.test(text)) return { kind: "order", number: order ? `SN${order[1]}` : null };
+  const faq = FAQ.find((f) => f.pattern.test(text));
+  if (faq) return { kind: "faq", topic: faq.topic };
 
   const adding = ADD.test(text);
   if (adding) text = text.replace(ADD_WORDS, " ");

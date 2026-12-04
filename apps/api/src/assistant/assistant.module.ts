@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
+import { OrdersModule } from '../orders/orders.module.js';
 import { AssistantController } from './assistant.controller.js';
 import { AssistantService } from './assistant.service.js';
 
-// The storefront's chat (Phase 16): answers from the catalog, no AI model
+// The storefront's chat (Phase 16): answers from the catalog and, for a logged-in shopper, their
+// own orders. No AI model.
 @Module({
-  imports: [CatalogModule],
+  imports: [AuthModule, CatalogModule, OrdersModule],
   controllers: [AssistantController],
   providers: [AssistantService],
 })

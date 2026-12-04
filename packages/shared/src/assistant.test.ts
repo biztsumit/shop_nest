@@ -58,6 +58,18 @@ describe("understand: colour, size, sale, order", () => {
     expect(read("padded jacket")).toEqual({ kind: "products", search: "padded jacket" });
   });
 
+  it("questions about delivery, returns and paying", () => {
+    expect(read("do you have cash on delivery?")).toEqual({ kind: "faq", topic: "payment" });
+    expect(read("can I pay by UPI")).toEqual({ kind: "faq", topic: "payment" });
+    expect(read("what is your return policy")).toEqual({ kind: "faq", topic: "returns" });
+    expect(read("how do I exchange for another size")).toEqual({ kind: "faq", topic: "returns" });
+    expect(read("delivery charges?")).toEqual({ kind: "faq", topic: "delivery" });
+    expect(read("how long does shipping take")).toEqual({ kind: "faq", topic: "delivery" });
+    // About an order, not the shop: the order wins
+    expect(read("refund for SN000173")).toEqual({ kind: "order", number: "SN000173" });
+    expect(read("when will my order arrive")).toEqual({ kind: "order", number: null });
+  });
+
   it("orders, greetings, thanks and help", () => {
     expect(read("where is my order SN000173?")).toEqual({ kind: "order", number: "SN000173" });
     expect(read("track my order")).toEqual({ kind: "order", number: null });

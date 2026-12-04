@@ -12,3 +12,8 @@ export const CurrentUser = createParamDecorator((_data: unknown, context: Execut
   }
   return user;
 });
+
+// The same, for routes behind OptionalLoginGuard: undefined for a guest
+export const OptionalUser = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): AuthUser | undefined => context.switchToHttp().getRequest<Request>().user,
+);

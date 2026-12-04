@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   describeAsk,
   formatPrice,
@@ -12,7 +12,10 @@ import {
   type ProductPage,
   type ShopWords,
 } from '@shop/shared';
+import type { AuthUser } from '../auth/auth-user.js';
 import { CatalogService } from '../catalog/catalog.service.js';
+import { OrdersService } from '../orders/orders.service.js';
+import { FAQ_ANSWERS, orderLine, orderStory } from './shop-answers.js';
 
 // The shop assistant: the chat on the storefront. No AI model and no paid service: the message
 // is read with plain rules (understand(), in @shop/shared) and answered from the public catalog,
@@ -26,29 +29,39 @@ const WORDS_FOR = 5 * 60_000;   // the shop's colour and size names, kept 5 minu
 const say = (ask: ProductAsk): string => describeAsk(ask, formatPrice);
 
 // A reply's parts, empty: each reply fills in what it has
+// Buttons for the shop's questions, each read back as that question
+const FAQ_BUTTONS = [
+  { topic: 'payment', text: 'Cash on delivery?' },
+  { topic: 'returns', text: 'Returns and exchanges' },
+  { topic: 'delivery', text: 'Delivery charges' },
+  { topic: null, text: 'Track my order' },
+] as const;
+
 const NOTHING: AssistantReply = { text: '', products: [], link: null, quickReplies: [], pick: { colour: null, size: null }, addToCart: null };
 
 @Injectable()
 export class AssistantService {
   private words: { until: number; value: ShopWords } | null = null;
 
-  constructor(private readonly catalog: CatalogService) {}
+  constructor(
+    private readonly catalog: CatalogService,
+    private readonly orders: OrdersService,
+  ) {}
 
-  async reply(message: string, now = Date.now()): Promise<AssistantReply> {
+  // user: the logged-in shopper, if any (orders are only ever theirs)
+  async reply(message: string, user?: AuthUser, now = Date.now()): Promise<AssistantReply> {
     const ask = understand(message, await this.shopWords(now));
     switch (ask.kind) {
       case 'greeting':
         return this.menu("Hi! I can help you find something. Tell me what you're looking for, like \"cotton kurta under ₹2000\" or \"black hoodie size L\".");
       case 'help':
-        return this.menu('I can find products for you: say what it is, and if you like a colour, a size or a price ("under ₹1500", "between 500 and 1000"), "on sale" or "cheapest". Or pick one:');
+        return this.menu('I can find products for you: say what it is, and if you like a colour, a size or a price ("under ₹1500", "between 500 and 1000"), "on sale" or "cheapest". I can also add things to your cart ("add the blanket to my cart"), tell you where your order is, and answer about delivery, returns and cash on delivery. Or pick one:');
       case 'thanks':
         return this.menu("You're welcome! Anything else?");
       case 'order':
-        return {
-          ...NOTHING,
-          text: "I can't look up orders here yet. Your orders and their tracking are on the My orders page (after you log in).",
-          link: { label: 'My orders', href: '/account/orders' },
-        };
+        return this.order(ask.number, user);
+      case 'faq':
+        return { ...NOTHING, text: FAQ_ANSWERS[ask.topic], quickReplies: FAQ_BUTTONS.filter((b) => b.topic !== ask.topic).map((b) => b.text) };
       case 'products': {
         const { kind: _, ...wanted } = ask;
         return this.products(wanted);
@@ -58,6 +71,42 @@ export class AssistantService {
         return this.add(wanted);
       }
     }
+  }
+
+  // "where is my order", "SN000173": the shopper's own orders only, through the same
+  // OrdersService the My orders page uses (someone else's number is simply "not found")
+  private async order(number: string | null, user?: AuthUser): Promise<AssistantReply> {
+    const page = number ? `/account/orders/${number}` : '/account/orders';
+    if (!user) {
+      return { ...NOTHING, text: 'Log in and I can tell you where your orders are.', link: { label: 'Log in', href: `/login?next=${encodeURIComponent(page)}` } };
+    }
+    if (number) {
+      try {
+        const order = await this.orders.get(user.id, number);
+        const returnable = order.status === 'DELIVERED' && order.returns.length === 0;
+        return {
+          ...NOTHING,
+          text: orderStory(order),
+          link: { label: 'Open the order', href: page },
+          quickReplies: ['My orders', ...(returnable ? ['Returns and exchanges'] : [])],
+        };
+      } catch (err) {
+        if (!(err instanceof NotFoundException)) throw err;
+        return {
+          ...NOTHING,
+          text: `I couldn't find order ${number} in your account. The number is in your order confirmation email.`,
+          link: { label: 'My orders', href: '/account/orders' },
+        };
+      }
+    }
+    const latest = await this.orders.list(user.id, 3);
+    if (!latest.data.length) return this.menu("You haven't placed any orders yet. Can I help you find something?");
+    return {
+      ...NOTHING,
+      text: ['Your latest orders:', ...latest.data.map(orderLine)].join('\n'),
+      link: { label: 'All my orders', href: '/account/orders' },
+      quickReplies: latest.data.map((o) => `Order ${o.number}`),
+    };
   }
 
   // "add the maroon kurta size M to my cart". Finds it as a search would; when it comes down to

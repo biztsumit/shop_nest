@@ -1,10 +1,12 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { assistantReplySchema, problemSchema, type AssistantReply } from '@shop/shared';
+import { randomUUID } from 'node:crypto';
+import { assistantReplySchema, orderSchema, problemSchema, type AssistantReply } from '@shop/shared';
 import request from 'supertest';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { catalogFixtures } from './support/catalog-fixtures.js';
 import { createTestApp } from './support/create-app.js';
 import { createTestPrisma, resetDatabase } from './support/database.js';
+import { signUp } from './support/shopper.js';
 
 // The storefront's chat: plain rules over the real catalog. One shop for all the tests (the
 // assistant keeps the shop's colour and size names for a few minutes).
@@ -82,7 +84,7 @@ describe('Shop assistant (e2e)', () => {
   it('greetings, help and orders get words and buttons, not a search', async () => {
     expect((await ask('hello')).quickReplies).toContain('clothing');
     expect((await ask('help')).products).toEqual([]);
-    expect((await ask('where is my order SN000173')).link).toEqual({ label: 'My orders', href: '/account/orders' });
+    expect((await ask('where is my order SN000173')).link?.label).toBe('Log in');
   });
 
   describe('adding to the cart', () => {
@@ -126,6 +128,54 @@ describe('Shop assistant (e2e)', () => {
 
     it("a search remembers the colour and size asked for, for the products' Add buttons", async () => {
       expect((await ask('navy kurta size L')).pick).toEqual({ colour: 'Navy', size: 'L' });
+    });
+  });
+
+  describe('orders and the shop\'s rules', () => {
+    // A shopper with one cash-on-delivery order of the blanket (confirmed, not shipped yet)
+    const withOrder = async (name: string) => {
+      const s = await signUp(app, name);
+      await prisma.user.update({ where: { id: s.user.id }, data: { emailVerifiedAt: new Date() } });
+      const address = await s.addAddress();
+      const blanket = await prisma.productVariant.findFirstOrThrow({ where: { product: { slug: 'throw-blanket' } } });
+      await s.as('post', '/cart/items', { variantId: blanket.id, quantity: 2 }).expect(200);
+      const order = orderSchema.parse((await s.as('post', '/orders', { addressId: address.id, paymentMethod: 'COD' }, { 'Idempotency-Key': randomUUID() }).expect(201)).body);
+      const askAs = async (message: string) => assistantReplySchema.parse((await s.as('post', '/assistant/messages', { message }).expect(200)).body);
+      return { ...s, order, askAs };
+    };
+
+    it("a logged-in shopper's own order: where it is, in words, with a link to it", async () => {
+      const riya = await withOrder('Riya');
+      const reply = await riya.askAs(`where is my order ${riya.order.number}?`);
+      expect(reply.text).toMatch(new RegExp(`^Order ${riya.order.number}, placed \\d+ \\w+, ₹2,647: Throw Blanket × 2\\. It's confirmed \\(cash on delivery\\) and will ship soon\\.$`));
+      expect(reply.link).toEqual({ label: 'Open the order', href: `/account/orders/${riya.order.number}` });
+
+      const list = await riya.askAs('my orders');
+      expect(list.text).toMatch(new RegExp(`^Your latest orders:\\n${riya.order.number} \\(\\d+ \\w+\\): confirmed, pay on delivery, ₹2,647, Throw Blanket, 2 items$`));
+      expect(list.quickReplies).toEqual([`Order ${riya.order.number}`]);
+    });
+
+    it("someone else's order is just not found; a guest is asked to log in", async () => {
+      const riya = await withOrder('Asha');
+      const other = await signUp(app, 'Kabir');
+      const res = await other.as('post', '/assistant/messages', { message: `status of ${riya.order.number}` }).expect(200);
+      expect(assistantReplySchema.parse(res.body).text).toBe(`I couldn't find order ${riya.order.number} in your account. The number is in your order confirmation email.`);
+
+      const guest = await ask(`track ${riya.order.number}`);
+      expect(guest.text).toBe('Log in and I can tell you where your orders are.');
+      expect(guest.link).toEqual({ label: 'Log in', href: `/login?next=${encodeURIComponent(`/account/orders/${riya.order.number}`)}` });
+    });
+
+    it('an expired login is refused (so the web app refreshes it), not taken for a guest', async () => {
+      await request(app.getHttpServer()).post('/api/assistant/messages').set('Authorization', 'Bearer not-a-real-token').send({ message: 'my orders' }).expect(401);
+    });
+
+    it('delivery, returns and paying: answers from the same numbers checkout uses', async () => {
+      const cod = await ask('is cash on delivery available?');
+      expect(cod.text).toBe('You can pay online (UPI, cards, net banking or wallets) or in cash on delivery. Cash on delivery is for orders up to ₹5,000, with a ₹49 fee, once your email address is confirmed. Store credit can be used only when paying online.');
+      expect(cod.quickReplies).toEqual(['Returns and exchanges', 'Delivery charges', 'Track my order']);
+      expect((await ask('return policy')).text).toMatch(/^You can return or exchange items within 7 days of delivery/);
+      expect((await ask('delivery charges')).text).toMatch(/^Delivery is free on orders of ₹999 or more/);
     });
   });
 

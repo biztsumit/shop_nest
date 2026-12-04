@@ -35,10 +35,10 @@ type Turn =
 
 const NO_PICK: Pick = { colour: null, size: null };
 const WELCOME: AssistantReply = {
-  text: "Hi! Tell me what you're looking for, like \"cotton kurta under ₹2000\" or \"black hoodie size L\". I can add things to your cart too.",
+  text: "Hi! Tell me what you're looking for, like \"cotton kurta under ₹2000\" or \"black hoodie size L\". I can add things to your cart, and tell you where your order is.",
   products: [],
   link: null,
-  quickReplies: ["What's on sale?", "Help"],
+  quickReplies: ["What's on sale?", "Track my order", "Help"],
   pick: NO_PICK,
   addToCart: null,
 };
@@ -151,7 +151,7 @@ export function ShopAssistant() {
       <header className="flex items-center justify-between border-b border-line px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold">Shop assistant</h2>
-          <p className="text-xs text-muted">Finds products and adds them to your cart</p>
+          <p className="text-xs text-muted">Products, your cart and your orders</p>
         </div>
         <button type="button" onClick={() => setOpen(false)} aria-label="Close the chat" className="rounded-lg p-1.5 text-muted hover:bg-subtle hover:text-fg">
           <X className="size-5" aria-hidden />
@@ -227,7 +227,7 @@ export function ShopAssistant() {
 const CHIP = "inline-flex items-center rounded-full border border-line-strong px-3 py-1 text-xs hover:bg-subtle disabled:opacity-50";
 
 function Bubble({ children }: { children: ReactNode }) {
-  return <p className="w-fit rounded-2xl rounded-bl-sm bg-subtle px-3 py-2 text-sm">{children}</p>;
+  return <p className="w-fit rounded-2xl rounded-bl-sm bg-subtle px-3 py-2 text-sm whitespace-pre-line">{children}</p>;
 }
 
 // One reply: words, up to six products (each with Add), a link to the products page, and (on
