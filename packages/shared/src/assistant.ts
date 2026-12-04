@@ -21,6 +21,11 @@ export const assistantReplySchema = z.object({
   link: z.object({ label: z.string(), href: z.string() }).nullable(),
   // Buttons that send their text as the shopper's next message
   quickReplies: z.array(z.string()),
+  // The colour and size asked for: a product's Add button picks the variant that has them
+  pick: z.object({ colour: z.string().nullable(), size: z.string().nullable() }),
+  // "add the blanket to my cart", and exactly one product and one in-stock variant fit: the
+  // chat adds it (the cart is in the browser for guests, so the browser does the adding)
+  addToCart: z.object({ slug: z.string(), variantId: z.uuid() }).nullable(),
 });
 export type AssistantReply = z.infer<typeof assistantReplySchema>;
 
@@ -39,7 +44,7 @@ export type ShopperAsk =
   | { kind: "thanks" }
   | { kind: "help" }
   | { kind: "order"; number: string | null }
-  | ({ kind: "products" } & ProductAsk);
+  | ({ kind: "products" | "add" } & ProductAsk);
 
 // The shop's own colour and size names, so "navy" is known to be a colour and "xl" a size
 export type ShopWords = { colours: string[]; sizes: string[] };
@@ -48,6 +53,10 @@ const GREETING = /^(hi+|hello+|hey+|hii+|namaste|namaskar|good (morning|afternoo
 const THANKS = /^(ok(ay)?\s*)?(thanks?|thank you|thx|ty|dhanyavaad|dhanyavad|shukriya)\b/;
 const HELP = /^(help|menu|start|what can you do|how does this work|\?+)[\s?!.]*$/;
 const ORDER_NUMBER = /\bsn\s*-?\s*(\d{6})\b/;
+// "add the kurta size m to my cart", "put it in my bag" (only "to/in my bag" is the cart: a
+// bag can be a product)
+const ADD = /^(?:please |pls |can you |kindly )?(?:add|put)\b|\b(?:to|in|into) (?:my |the )?(?:cart|bag|basket)\b/;
+const ADD_WORDS = /\b(?:add|put)\b|\b(?:to|in|into) (?:my |the )?(?:cart|bag|basket)\b/g;
 const ORDER_WORDS = /\b(my orders?|track(ing)?|where is my|order status|delivery status|when will (it|my order) (come|arrive)|kab aayega)\b/;
 
 // Words that say nothing about the product ("show me some", "i am looking for a")
@@ -138,6 +147,8 @@ export const understand = (message: string, shop: ShopWords): ShopperAsk => {
   const order = text.match(ORDER_NUMBER);
   if (order || ORDER_WORDS.test(text)) return { kind: "order", number: order ? `SN${order[1]}` : null };
 
+  const adding = ADD.test(text);
+  if (adding) text = text.replace(ADD_WORDS, " ");
   const ask: ProductAsk = {};
   for (const rule of PRICE_RULES) {
     const m = text.match(rule.pattern);
@@ -173,6 +184,7 @@ export const understand = (message: string, shop: ShopWords): ShopperAsk => {
 
   const words = (text.match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []).filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w));
   if (words.length) ask.search = words.join(" ");
+  if (adding) return { kind: "add", ...ask };
   if (Object.keys(ask).length === 0) return { kind: "help" };
   return { kind: "products", ...ask };
 };
@@ -202,4 +214,25 @@ export const productsPageHref = (ask: ProductAsk): string => {
   if (ask.sort) params.set("sort", ask.sort);
   const query = params.toString();
   return query ? `/products?${query}` : "/products";
+};
+
+// ---------- Picking a variant ----------
+
+// Does a variant have the colour and size asked for? (Not asked = any.) Option names are lower
+// case in the catalog ("colour", "size"); values are compared ignoring case.
+export const variantFits = (options: Record<string, string>, pick: { colour?: string | null; size?: string | null }): boolean =>
+  (!pick.colour || options.colour?.toLowerCase() === pick.colour.toLowerCase())
+  && (!pick.size || options.size?.toLowerCase() === pick.size.toLowerCase());
+
+// A variant as words understand() reads back: { colour: "Maroon", size: "M" } → "maroon size M".
+// null when it has other options (a "material"), which a message can't pick.
+export const variantWords = (options: Record<string, string>): string | null => {
+  if (Object.keys(options).some((k) => k !== "colour" && k !== "size")) return null;
+  return [options.colour?.toLowerCase(), options.size && `size ${options.size}`].filter(Boolean).join(" ");
+};
+
+// "Maroon / M": colour, then size, then anything else (the database keeps its own key order)
+export const variantLabel = (options: Record<string, string>): string => {
+  const rank = (k: string) => (k === "colour" ? 0 : k === "size" ? 1 : 2);
+  return Object.entries(options).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)).map(([, v]) => v).join(" / ");
 };

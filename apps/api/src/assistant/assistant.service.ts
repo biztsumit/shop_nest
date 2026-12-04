@@ -4,6 +4,9 @@ import {
   formatPrice,
   productsPageHref,
   understand,
+  variantFits,
+  variantLabel,
+  variantWords,
   type AssistantReply,
   type ProductAsk,
   type ProductPage,
@@ -22,6 +25,9 @@ const WORDS_FOR = 5 * 60_000;   // the shop's colour and size names, kept 5 minu
 
 const say = (ask: ProductAsk): string => describeAsk(ask, formatPrice);
 
+// A reply's parts, empty: each reply fills in what it has
+const NOTHING: AssistantReply = { text: '', products: [], link: null, quickReplies: [], pick: { colour: null, size: null }, addToCart: null };
+
 @Injectable()
 export class AssistantService {
   private words: { until: number; value: ShopWords } | null = null;
@@ -39,16 +45,58 @@ export class AssistantService {
         return this.menu("You're welcome! Anything else?");
       case 'order':
         return {
+          ...NOTHING,
           text: "I can't look up orders here yet. Your orders and their tracking are on the My orders page (after you log in).",
-          products: [],
           link: { label: 'My orders', href: '/account/orders' },
-          quickReplies: [],
         };
       case 'products': {
         const { kind: _, ...wanted } = ask;
         return this.products(wanted);
       }
+      case 'add': {
+        const { kind: _, ...wanted } = ask;
+        return this.add(wanted);
+      }
     }
+  }
+
+  // "add the maroon kurta size M to my cart". Finds it as a search would; when it comes down to
+  // one product and one variant in stock, the reply says to add it (the browser does the adding:
+  // a guest's cart lives there). Otherwise it asks which, with buttons that say so in full.
+  private async add(ask: ProductAsk): Promise<AssistantReply> {
+    if (!ask.search && !ask.colour && !ask.size) {
+      return { ...NOTHING, text: 'Which product? Say its name, like "add cotton kurta size M", or tap Add under one I found.' };
+    }
+    const found = await this.products(ask);
+    // The product named in full ("add cotton throw blanket") wins over others with those words
+    const named = found.products.filter((p) => p.name.toLowerCase() === ask.search);
+    const candidates = named.length === 1 ? named : found.products;
+    if (candidates.length !== 1) {
+      return found.products.length ? { ...found, text: found.text.replace(/:$/, '. Tap Add on the one you want:') } : found;
+    }
+
+    const product = candidates[0]!;
+    const detail = await this.catalog.getProduct(product.slug);
+    const inStock = detail.variants.filter((v) => v.stock > 0);
+    const fits = inStock.filter((v) => variantFits(v.options, ask));
+    const which = (options: Record<string, string>) => (Object.keys(options).length ? ` (${variantLabel(options)})` : '');
+    const reply = { ...NOTHING, products: [product], pick: found.pick };
+
+    if (fits.length === 1) {
+      const variant = fits[0]!;
+      return { ...reply, text: `Adding ${product.name}${which(variant.options)} to your cart…`, addToCart: { slug: product.slug, variantId: variant.id } };
+    }
+    if (inStock.length === 0) return { ...reply, text: `Sorry, ${product.name} is sold out right now.` };
+
+    // Several fit (no size said), or none do (that size is sold out): the ones in stock, as buttons
+    const choices = (fits.length ? fits : inStock).slice(0, 8);
+    const buttons = choices.map((v) => variantWords(v.options)).filter((w): w is string => w !== null).map((w) => `add ${product.name.toLowerCase()} ${w}`);
+    const listed = choices.map((v) => variantLabel(v.options)).join(', ');
+    const asked = [ask.colour, ask.size && `size ${ask.size}`].filter(Boolean).join(' ');
+    const text = fits.length
+      ? `${product.name} is in stock in ${listed}. Which one?`
+      : `${product.name} isn't in stock in ${asked}. It is in ${listed}:`;
+    return { ...reply, text: buttons.length === choices.length ? text : `${text} Tap Add to pick.`, quickReplies: buttons };
   }
 
   // Tries what was asked; when nothing matches, loosens it a step at a time and says how
@@ -90,8 +138,10 @@ export class AssistantService {
     const text = note ?? `Here's what I found for ${say(used)}${corrected}:`;
     const shown: ProductAsk = found.searchedFor ? { ...used, search: found.searchedFor } : used;
     return {
+      ...NOTHING,
       text,
       products: found.data,
+      pick: { colour: shown.colour ?? null, size: shown.size ?? null },
       link: { label: found.nextCursor ? 'See them all on the products page' : 'Open on the products page', href: productsPageHref(shown) },
       quickReplies: this.narrower(shown),
     };
@@ -127,7 +177,7 @@ export class AssistantService {
       .sort((a, b) => b.productCount - a.productCount)
       .slice(0, 4)
       .map((c) => c.name);
-    return { text, products: [], link: null, quickReplies: [...categories, "What's on sale?"] };
+    return { ...NOTHING, text, quickReplies: [...categories, "What's on sale?"] };
   }
 
   // The colours and sizes on sale now (the products page's filter choices)

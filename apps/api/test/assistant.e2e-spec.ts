@@ -85,6 +85,50 @@ describe('Shop assistant (e2e)', () => {
     expect((await ask('where is my order SN000173')).link).toEqual({ label: 'My orders', href: '/account/orders' });
   });
 
+  describe('adding to the cart', () => {
+    const variantOf = async (slug: string, size?: string) => {
+      const variants = await prisma.productVariant.findMany({ where: { product: { slug } } });
+      return variants.find((v) => !size || (v.options as Record<string, string>).size === size)!.id;
+    };
+
+    it('one product with one variant: the reply says to add it', async () => {
+      const reply = await ask('add the throw blanket to my cart');
+      expect(reply.text).toBe('Adding Throw Blanket to your cart…');
+      expect(reply.addToCart).toEqual({ slug: 'throw-blanket', variantId: await variantOf('throw-blanket') });
+    });
+
+    it('sizes to choose from: asks which, with buttons that add that one', async () => {
+      const which = await ask('add cotton kurta');
+      expect(which.addToCart).toBeNull();
+      expect(which.text).toBe('Cotton Kurta is in stock in Maroon / M, Maroon / L. Which one?');
+      expect(which.quickReplies).toEqual(['add cotton kurta maroon size M', 'add cotton kurta maroon size L']);
+
+      const added = await ask(which.quickReplies[1]!);
+      expect(added.text).toBe('Adding Cotton Kurta (Maroon / L) to your cart…');
+      expect(added.addToCart).toEqual({ slug: 'cotton-kurta', variantId: await variantOf('cotton-kurta', 'L') });
+    });
+
+    it("a size it doesn't have: says so and offers the ones in stock", async () => {
+      const reply = await ask('add cotton kurta size XL to cart');
+      expect(reply.addToCart).toBeNull();
+      expect(reply.text).toBe("Cotton Kurta isn't in stock in size XL. It is in Maroon / M, Maroon / L:");
+    });
+
+    it('several products, sold out, or no product named: nothing is added', async () => {
+      const several = await ask('add kurta');
+      expect(slugs(several)).toEqual(['cotton-kurta', 'silk-kurta']);
+      expect(several.text).toBe("Here's what I found for kurta. Tap Add on the one you want:");
+      expect(several.addToCart).toBeNull();
+
+      expect((await ask('add shawl')).text).toBe('Sorry, Sold Out Shawl is sold out right now.');
+      expect((await ask('please add to cart')).text).toMatch(/^Which product\?/);
+    });
+
+    it("a search remembers the colour and size asked for, for the products' Add buttons", async () => {
+      expect((await ask('navy kurta size L')).pick).toEqual({ colour: 'Navy', size: 'L' });
+    });
+  });
+
   it('refuses an empty or very long message', async () => {
     for (const message of ['   ', 'x'.repeat(301)]) {
       const res = await request(app.getHttpServer()).post('/api/assistant/messages').send({ message }).expect(422);

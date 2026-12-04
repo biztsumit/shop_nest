@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeAsk, productsPageHref, understand, type ShopWords } from "./assistant.js";
+import { describeAsk, productsPageHref, understand, variantFits, variantLabel, variantWords, type ShopWords } from "./assistant.js";
 import { formatPrice } from "./money.js";
 
 const shop: ShopWords = {
@@ -50,6 +50,14 @@ describe("understand: colour, size, sale, order", () => {
     expect(read("show me what's on sale")).toEqual({ kind: "products", onSale: true });
   });
 
+  it("adding to the cart: the same reading, marked as an add; a bag is still a product", () => {
+    expect(read("add the maroon kurta size M to my cart")).toEqual({ kind: "add", search: "kurta", colour: "Maroon", size: "M" });
+    expect(read("put cotton throw blanket in my bag")).toEqual({ kind: "add", search: "cotton throw blanket" });
+    expect(read("please add to cart")).toEqual({ kind: "add" });
+    expect(read("leather bag under 3000")).toEqual({ kind: "products", search: "leather bag", maxPrice: 300_000 });
+    expect(read("padded jacket")).toEqual({ kind: "products", search: "padded jacket" });
+  });
+
   it("orders, greetings, thanks and help", () => {
     expect(read("where is my order SN000173?")).toEqual({ kind: "order", number: "SN000173" });
     expect(read("track my order")).toEqual({ kind: "order", number: null });
@@ -77,5 +85,26 @@ describe("describeAsk and productsPageHref", () => {
   it("links to the same thing on the products page, prices in rupees", () => {
     expect(productsPageHref(ask)).toBe("/products?search=kurta&maxPrice=2000&colour=Black&size=L&onSale=true&sort=price_asc");
     expect(productsPageHref({})).toBe("/products");
+  });
+});
+
+describe("picking a variant", () => {
+  const maroonM = { size: "M", colour: "Maroon" };
+
+  it("variantFits: what was asked, ignoring case; nothing asked fits anything", () => {
+    expect(variantFits(maroonM, { colour: "maroon", size: "m" })).toBe(true);
+    expect(variantFits(maroonM, { size: "L" })).toBe(false);
+    expect(variantFits({}, { colour: null, size: null })).toBe(true);
+  });
+
+  it("variantLabel: colour, then size, then the rest", () => {
+    expect(variantLabel(maroonM)).toBe("Maroon / M");
+    expect(variantLabel({ material: "Silk", size: "L" })).toBe("L / Silk");
+  });
+
+  it("variantWords: words understand() reads back, or null for options a message can't pick", () => {
+    expect(variantWords(maroonM)).toBe("maroon size M");
+    expect(read(`add cotton kurta ${variantWords(maroonM)!}`)).toEqual({ kind: "add", search: "cotton kurta", colour: "Maroon", size: "M" });
+    expect(variantWords({ material: "Silk" })).toBeNull();
   });
 });
