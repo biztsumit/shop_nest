@@ -1,12 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   describeAsk,
   formatPrice,
+  missPhrase,
   productsPageHref,
   understand,
   variantFits,
   variantLabel,
   variantWords,
+  type AssistantMissKind,
   type AssistantReply,
   type ProductAsk,
   type ProductPage,
@@ -15,6 +17,7 @@ import {
 import type { AuthUser } from '../auth/auth-user.js';
 import { CatalogService } from '../catalog/catalog.service.js';
 import { OrdersService } from '../orders/orders.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { FAQ_ANSWERS, orderLine, orderStory } from './shop-answers.js';
 
 // The shop assistant: the chat on the storefront. No AI model and no paid service: the message
@@ -28,7 +31,6 @@ const WORDS_FOR = 5 * 60_000;   // the shop's colour and size names, kept 5 minu
 
 const say = (ask: ProductAsk): string => describeAsk(ask, formatPrice);
 
-// A reply's parts, empty: each reply fills in what it has
 // Buttons for the shop's questions, each read back as that question
 const FAQ_BUTTONS = [
   { topic: 'payment', text: 'Cash on delivery?' },
@@ -37,15 +39,20 @@ const FAQ_BUTTONS = [
   { topic: null, text: 'Track my order' },
 ] as const;
 
+const HELP = 'I can find products for you: say what it is, and if you like a colour, a size or a price ("under ₹1500", "between 500 and 1000"), "on sale" or "cheapest". I can also add things to your cart ("add the blanket to my cart"), tell you where your order is, and answer about delivery, returns and cash on delivery. Or pick one:';
+
+// A reply's parts, empty: each reply fills in what it has
 const NOTHING: AssistantReply = { text: '', products: [], link: null, quickReplies: [], pick: { colour: null, size: null }, addToCart: null };
 
 @Injectable()
 export class AssistantService {
+  private readonly logger = new Logger(AssistantService.name);
   private words: { until: number; value: ShopWords } | null = null;
 
   constructor(
     private readonly catalog: CatalogService,
     private readonly orders: OrdersService,
+    private readonly prisma: PrismaService,
   ) {}
 
   // user: the logged-in shopper, if any (orders are only ever theirs)
@@ -55,7 +62,10 @@ export class AssistantService {
       case 'greeting':
         return this.menu("Hi! I can help you find something. Tell me what you're looking for, like \"cotton kurta under ₹2000\" or \"black hoodie size L\".");
       case 'help':
-        return this.menu('I can find products for you: say what it is, and if you like a colour, a size or a price ("under ₹1500", "between 500 and 1000"), "on sale" or "cheapest". I can also add things to your cart ("add the blanket to my cart"), tell you where your order is, and answer about delivery, returns and cash on delivery. Or pick one:');
+        return this.menu(HELP);
+      case 'unclear':
+        await this.noteMiss('UNCLEAR', message, now);
+        return this.menu(`Sorry, I didn't understand that. ${HELP}`);
       case 'thanks':
         return this.menu("You're welcome! Anything else?");
       case 'order':
@@ -64,11 +74,11 @@ export class AssistantService {
         return { ...NOTHING, text: FAQ_ANSWERS[ask.topic], quickReplies: FAQ_BUTTONS.filter((b) => b.topic !== ask.topic).map((b) => b.text) };
       case 'products': {
         const { kind: _, ...wanted } = ask;
-        return this.products(wanted);
+        return this.products(wanted, now);
       }
       case 'add': {
         const { kind: _, ...wanted } = ask;
-        return this.add(wanted);
+        return this.add(wanted, now);
       }
     }
   }
@@ -112,11 +122,11 @@ export class AssistantService {
   // "add the maroon kurta size M to my cart". Finds it as a search would; when it comes down to
   // one product and one variant in stock, the reply says to add it (the browser does the adding:
   // a guest's cart lives there). Otherwise it asks which, with buttons that say so in full.
-  private async add(ask: ProductAsk): Promise<AssistantReply> {
+  private async add(ask: ProductAsk, now: number): Promise<AssistantReply> {
     if (!ask.search && !ask.colour && !ask.size) {
       return { ...NOTHING, text: 'Which product? Say its name, like "add cotton kurta size M", or tap Add under one I found.' };
     }
-    const found = await this.products(ask);
+    const found = await this.products(ask, now);
     // The product named in full ("add cotton throw blanket") wins over others with those words
     const named = found.products.filter((p) => p.name.toLowerCase() === ask.search);
     const candidates = named.length === 1 ? named : found.products;
@@ -149,7 +159,7 @@ export class AssistantService {
   }
 
   // Tries what was asked; when nothing matches, loosens it a step at a time and says how
-  private async products(ask: ProductAsk): Promise<AssistantReply> {
+  private async products(ask: ProductAsk, now: number): Promise<AssistantReply> {
     let found = await this.find(ask, true);
     let used = ask;
     let note: string | null = null;
@@ -166,6 +176,7 @@ export class AssistantService {
       if (found.data.length) {
         used = { ...ask, search: word };
         note = `Nothing matched all of "${ask.search}", so here's what I found for ${say(used)}:`;
+        await this.noteMiss('PARTIAL', ask.search!, now);
         break;
       }
     }
@@ -180,6 +191,7 @@ export class AssistantService {
       }
     }
     if (!found.data.length) {
+      if (ask.search) await this.noteMiss('NO_MATCH', ask.search, now);
       return this.menu(`Sorry, I couldn't find anything for ${say(ask)}. Try other words, or pick one:`);
     }
 
@@ -227,6 +239,26 @@ export class AssistantService {
       .slice(0, 4)
       .map((c) => c.name);
     return { ...NOTHING, text, quickReplies: [...categories, "What's on sale?"] };
+  }
+
+  // Counts what it didn't understand, as words only (see missPhrase): one row per kind and
+  // phrase, counted up in one statement so two shoppers at once can't both insert it. The day
+  // is India time. A failure here must never cost the shopper their answer.
+  private async noteMiss(kind: AssistantMissKind, text: string, now: number): Promise<void> {
+    const phrase = missPhrase(text);
+    if (!phrase) return;
+    try {
+      await this.prisma.$executeRaw`
+        INSERT INTO assistant_misses (id, kind, phrase, first_seen_on, last_seen_on)
+        VALUES (gen_random_uuid(), ${kind}::assistant_miss_kind, ${phrase},
+                (${new Date(now)}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date,
+                (${new Date(now)}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date)
+        ON CONFLICT (kind, phrase) DO UPDATE
+        SET count = assistant_misses.count + 1,
+            last_seen_on = GREATEST(assistant_misses.last_seen_on, EXCLUDED.last_seen_on)`;
+    } catch (err) {
+      this.logger.warn({ err }, 'Could not count a message the assistant did not understand');
+    }
   }
 
   // The colours and sizes on sale now (the products page's filter choices)

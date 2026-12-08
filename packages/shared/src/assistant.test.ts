@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeAsk, productsPageHref, understand, variantFits, variantLabel, variantWords, type ShopWords } from "./assistant.js";
+import { describeAsk, missPhrase, productsPageHref, understand, variantFits, variantLabel, variantWords, type ShopWords } from "./assistant.js";
 import { formatPrice } from "./money.js";
 
 const shop: ShopWords = {
@@ -76,7 +76,7 @@ describe("understand: colour, size, sale, order", () => {
     expect(read("Hello!")).toEqual({ kind: "greeting" });
     expect(read("ok thanks")).toEqual({ kind: "thanks" });
     expect(read("help")).toEqual({ kind: "help" });
-    expect(read("please show me some")).toEqual({ kind: "help" });
+    expect(read("please show me some")).toEqual({ kind: "unclear" });
   });
 });
 
@@ -118,5 +118,20 @@ describe("picking a variant", () => {
     expect(variantWords(maroonM)).toBe("maroon size M");
     expect(read(`add cotton kurta ${variantWords(maroonM)!}`)).toEqual({ kind: "add", search: "cotton kurta", colour: "Maroon", size: "M" });
     expect(variantWords({ material: "Silk" })).toBeNull();
+  });
+});
+
+describe("what it didn't understand, kept without personal data", () => {
+  it("email addresses and links are not read as search words", () => {
+    expect(read("kurta riya.s@example.com")).toEqual({ kind: "products", search: "kurta" });
+    expect(read("https://example.com/kurta-123")).toEqual({ kind: "help" });
+  });
+
+  it("missPhrase keeps only words: no numbers, emails or links, at most 6 words", () => {
+    expect(missPhrase("Kurta for my Wedding!!")).toBe("kurta for my wedding");
+    expect(missPhrase("call me on 98765 43210 or riya@example.com")).toBe("call me on or");
+    expect(missPhrase("pin 411001 flat b2 www.example.com")).toBe("pin flat");
+    expect(missPhrase("one two three four five six seven")).toBe("one two three four five six");
+    expect(missPhrase("12 34 ?")).toBe("");
   });
 });

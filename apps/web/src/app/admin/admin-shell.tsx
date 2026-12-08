@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderTree, History, KeyRound, LayoutDashboard, MessageSquare, Package, ShieldAlert, ShoppingCart, Tag, Undo2, Users } from "lucide-react";
+import { FolderTree, History, KeyRound, LayoutDashboard, MessageSquare, MessagesSquare, Package, ShieldAlert, ShoppingCart, Tag, Undo2, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -17,6 +17,7 @@ const LINKS = [
   { href: "/admin/categories", label: "Categories", Icon: FolderTree },
   { href: "/admin/coupons", label: "Coupons", Icon: Tag },
   { href: "/admin/reviews", label: "Reviews", Icon: MessageSquare },
+  { href: "/admin/assistant", label: "Chat", Icon: MessagesSquare },
   { href: "/admin/users", label: "Users", Icon: Users },
   { href: "/admin/activity", label: "Activity", Icon: History },
   { href: "/admin/api-tokens", label: "API tokens", Icon: KeyRound },

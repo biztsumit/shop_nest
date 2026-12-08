@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
-import { assistantReplySchema, orderSchema, problemSchema, type AssistantReply } from '@shop/shared';
+import { assistantMissListSchema, assistantReplySchema, orderSchema, problemSchema, type AssistantReply } from '@shop/shared';
 import request from 'supertest';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { catalogFixtures } from './support/catalog-fixtures.js';
@@ -14,8 +14,11 @@ describe('Shop assistant (e2e)', () => {
   let app: NestExpressApplication;
   let prisma: PrismaClient;
 
+  // A guest, from an address of their own (the chat allows 30 messages a minute per address)
+  let guests = 0;
   const ask = async (message: string): Promise<AssistantReply> => {
-    const res = await request(app.getHttpServer()).post('/api/assistant/messages').send({ message }).expect(200);
+    const ip = `198.19.0.${(++guests % 250) + 1}`;   // reserved for testing, apart from signUp's
+    const res = await request(app.getHttpServer()).post('/api/assistant/messages').set('X-Forwarded-For', ip).send({ message }).expect(200);
     return assistantReplySchema.parse(res.body);
   };
   const slugs = (reply: AssistantReply) => reply.products.map((p) => p.slug).sort();
@@ -176,6 +179,48 @@ describe('Shop assistant (e2e)', () => {
       expect(cod.quickReplies).toEqual(['Returns and exchanges', 'Delivery charges', 'Track my order']);
       expect((await ask('return policy')).text).toMatch(/^You can return or exchange items within 7 days of delivery/);
       expect((await ask('delivery charges')).text).toMatch(/^Delivery is free on orders of ₹999 or more/);
+    });
+  });
+
+  describe("what it didn't understand, for the admin", () => {
+    const misses = assistantMissListSchema;
+
+    it('counted as words only, most often first; the admin can dismiss one', async () => {
+      const admin = await signUp(app, 'Meera');
+      await prisma.user.update({ where: { id: admin.user.id }, data: { role: 'ADMIN' } });
+
+      for (let i = 0; i < 3; i++) await ask('zither');
+      await ask('kurta for diwali');
+      const unclear = await ask('please show me some');
+      expect(unclear.text).toMatch(/^Sorry, I didn't understand that\. I can find products/);
+      // An email address, a phone number and a PIN code: none of it is kept
+      await ask('sitar for riya.s@example.com call 9876543210 pin 411001');
+
+      const all = misses.parse((await admin.as('get', '/admin/assistant/misses').expect(200)).body).data;
+      const mine = all.filter((m) => ['zither', 'kurta diwali', 'please show me some', 'sitar call pin'].includes(m.phrase));
+      expect(mine.map(({ kind, phrase, count }) => ({ kind, phrase, count }))).toEqual([
+        { kind: 'NO_MATCH', phrase: 'zither', count: 3 },
+        // then the same count: most recent first, then A to Z
+        { kind: 'PARTIAL', phrase: 'kurta diwali', count: 1 },
+        { kind: 'UNCLEAR', phrase: 'please show me some', count: 1 },
+        { kind: 'NO_MATCH', phrase: 'sitar call pin', count: 1 },
+      ]);
+      expect(all.map((m) => m.phrase).filter((p) => /\d|@|example/.test(p))).toEqual([]);
+      expect(mine[0]!.firstSeenOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+      const partial = misses.parse((await admin.as('get', '/admin/assistant/misses?kind=PARTIAL').expect(200)).body).data;
+      expect(partial.every((m) => m.kind === 'PARTIAL')).toBe(true);
+
+      await admin.as('delete', `/admin/assistant/misses/${mine[0]!.id}`).expect(204);
+      await admin.as('delete', `/admin/assistant/misses/${mine[0]!.id}`).expect(404);
+      const after = misses.parse((await admin.as('get', '/admin/assistant/misses').expect(200)).body).data;
+      expect(after.some((m) => m.phrase === 'zither')).toBe(false);
+    });
+
+    it('only for admins', async () => {
+      await request(app.getHttpServer()).get('/api/admin/assistant/misses').expect(401);
+      const shopper = await signUp(app, 'Dev');
+      await shopper.as('get', '/admin/assistant/misses').expect(403);
     });
   });
 

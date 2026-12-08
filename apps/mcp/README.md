@@ -21,6 +21,7 @@ Claude ──stdin/stdout (MCP)──▶ apps/mcp ──HTTP──▶ apps/api /
 | `get_product` (id) | every variant: price, "was" price, stock, "warn at", SKU | `GET /admin/products/:id` |
 | `list_returns` (status, default "open") | returns and exchanges waiting on the shop | `GET /admin/returns` |
 | `recent_activity` (entityType, entityId, limit, cursor) | the audit log: who changed what, when | `GET /admin/audit` |
+| `chat_misses` (kind, limit) | what shoppers typed in the shop chat that it didn't understand, most often first (words and counts only) | `GET /admin/assistant/misses` |
 
 ### Changes (a "Read and change" token only)
 

@@ -68,12 +68,19 @@ describe('Scheduled jobs and clean-up (e2e)', () => {
         { id: 'evt_unprocessed', type: 'payment.captured', receivedAt: ago(40) },   // never processed: kept for a look
       ],
     });
+    await prisma.assistantMiss.createMany({
+      data: [
+        { kind: 'NO_MATCH', phrase: 'sherwani', firstSeenOn: ago(120), lastSeenOn: ago(91) },   // goes
+        { kind: 'NO_MATCH', phrase: 'lehenga', firstSeenOn: ago(120), lastSeenOn: ago(10) },
+      ],
+    });
     const before = { refresh: await prisma.refreshToken.count(), email: await prisma.emailToken.count() };
 
     const removed = await app.get(MaintenanceService).cleanUp(now);
-    expect(removed).toEqual({ refreshTokens: 1, emailTokens: 1, webhookEvents: 1, stockAlerts: 0 });
+    expect(removed).toEqual({ refreshTokens: 1, emailTokens: 1, webhookEvents: 1, stockAlerts: 0, assistantMisses: 1 });
     expect(await prisma.refreshToken.count()).toBe(before.refresh - 1);
     expect(await prisma.emailToken.count()).toBe(before.email - 1);
+    expect((await prisma.assistantMiss.findMany()).map((m) => m.phrase)).toEqual(['lehenga']);
     expect((await prisma.webhookEvent.findMany({ orderBy: { id: 'asc' } })).map((e) => e.id)).toEqual(['evt_new', 'evt_unprocessed']);
   });
 });

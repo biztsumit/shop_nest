@@ -43,6 +43,9 @@ export type ShopperAsk =
   | { kind: "greeting" }
   | { kind: "thanks" }
   | { kind: "help" }
+  // Nothing left once the filler words are gone ("can you show me something nice"): it gets the
+  // help menu, and the words are counted for the admin (see missPhrase)
+  | { kind: "unclear" }
   | { kind: "order"; number: string | null }
   | { kind: "faq"; topic: FaqTopic }
   | ({ kind: "products" | "add" } & ProductAsk);
@@ -126,10 +129,13 @@ const SALE = /\b(on sale|sale|discount(ed|s)?|offers?|deals?)\b/;
 
 // Lower case, accents and the rupee sign gone, "rs." and "₹" before a number dropped
 const normalise = (text: string): string =>
-  text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+  text.replace(EMAIL_OR_LINK, " ").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
     .replace(/₹|\brs\.?(?=\s*\d)|\binr(?=\s*\d)/g, " ")
     .replace(/(\d)\s*\/-/g, "$1")   // "2000/-"
     .replace(/\s+/g, " ").trim();
+
+// An email address or a link says nothing about a product, and is never kept (see missPhrase)
+const EMAIL_OR_LINK = /\S+@\S+|https?:\/\/\S+|www\.\S+/gi;
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -197,7 +203,7 @@ export const understand = (message: string, shop: ShopWords): ShopperAsk => {
   const words = (text.match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []).filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w));
   if (words.length) ask.search = words.join(" ");
   if (adding) return { kind: "add", ...ask };
-  if (Object.keys(ask).length === 0) return { kind: "help" };
+  if (Object.keys(ask).length === 0) return { kind: "unclear" };
   return { kind: "products", ...ask };
 };
 
@@ -248,3 +254,45 @@ export const variantLabel = (options: Record<string, string>): string => {
   const rank = (k: string) => (k === "colour" ? 0 : k === "size" ? 1 : 2);
   return Object.entries(options).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)).map(([, v]) => v).join(" / ");
 };
+
+// ---------- What it didn't understand ----------
+//
+// Counted so the rules can grow ("wedding" should maybe be a filler word; nobody finds
+// "sherwani" because the shop calls it "kurta set"). Without personal data: only words (no
+// numbers, so no phone or PIN code; no email addresses or links), at most 6 of them, and no
+// one's name, account, address or time: just how often and on which days.
+
+export const assistantMissKindSchema = z.enum([
+  "UNCLEAR",    // nothing it could read: it showed the help menu
+  "NO_MATCH",   // read as a search, but nothing in the shop matched, even loosened
+  "PARTIAL",    // nothing had all the words; it showed what one word found
+]);
+export type AssistantMissKind = z.infer<typeof assistantMissKindSchema>;
+
+export const assistantMissSchema = z.object({
+  id: z.uuid(),
+  kind: assistantMissKindSchema,
+  phrase: z.string(),
+  count: z.number().int(),
+  firstSeenOn: z.iso.date(),   // India-time days
+  lastSeenOn: z.iso.date(),
+});
+export type AssistantMiss = z.infer<typeof assistantMissSchema>;
+export const assistantMissListSchema = z.object({ data: z.array(assistantMissSchema) });
+export type AssistantMissList = z.infer<typeof assistantMissListSchema>;
+
+export const assistantMissQuerySchema = z.object({
+  kind: assistantMissKindSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export const MISS_WORDS = 6;
+
+// A message (or the words it searched for) as it may be kept: lower-case words of letters only.
+// "" when nothing is left.
+export const missPhrase = (text: string): string =>
+  (normalise(text).match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? [])
+    .filter((w) => w.length > 1 && !/\p{N}/u.test(w))
+    .slice(0, MISS_WORDS)
+    .join(" ")
+    .slice(0, 100);

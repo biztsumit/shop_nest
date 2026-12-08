@@ -237,6 +237,31 @@ model ApiToken {
   @@map("api_tokens")
 }
 
+// What shoppers typed in the shop assistant (the storefront chat) that it didn't understand,
+// counted so its rules can grow. No personal data: only the words (no numbers, email addresses
+// or links; see missPhrase in @shop/shared), and no user, address or time, just the India-time
+// days it was first and last seen. Rows not seen for 90 days are deleted.
+model AssistantMiss {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  kind        AssistantMissKind
+  phrase      String            @db.VarChar(100)
+  count       Int               @default(1)
+  firstSeenOn DateTime          @map("first_seen_on") @db.Date
+  lastSeenOn  DateTime          @map("last_seen_on") @db.Date
+
+  @@unique([kind, phrase])
+  @@index([lastSeenOn])
+  @@map("assistant_misses")
+}
+
+enum AssistantMissKind {
+  UNCLEAR
+  NO_MATCH
+  PARTIAL
+
+  @@map("assistant_miss_kind")
+}
+
 enum EmailTokenPurpose {
   VERIFY_EMAIL
   RESET_PASSWORD

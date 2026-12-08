@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
+import { AssistantMissesController } from './assistant-misses.controller.js';
 import { AssistantController } from './assistant.controller.js';
 import { AssistantService } from './assistant.service.js';
 
@@ -9,7 +10,7 @@ import { AssistantService } from './assistant.service.js';
 // own orders. No AI model.
 @Module({
   imports: [AuthModule, CatalogModule, OrdersModule],
-  controllers: [AssistantController],
+  controllers: [AssistantController, AssistantMissesController],
   providers: [AssistantService],
 })
 export class AssistantModule {}
